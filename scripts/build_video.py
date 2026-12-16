@@ -1,23 +1,23 @@
 import json
 import math
 import os
+import re
 import subprocess
 from PIL import Image, ImageDraw, ImageFont
 
 
 def get_audio_duration(audio_path: str) -> float:
-    cmd = [
-        "ffprobe",
-        "-v",
-        "error",
-        "-show_entries",
-        "format=duration",
-        "-of",
-        "default=noprint_wrappers=1:nokey=1",
-        audio_path,
-    ]
-    res = subprocess.run(cmd, capture_output=True, text=True, check=True)
-    return max(10.0, float(res.stdout.strip()))
+    # Use ffmpeg itself instead of ffprobe so we never fail if ffprobe is absent
+    cmd = ["ffmpeg", "-i", audio_path, "-f", "null", "-"]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    combined = (res.stderr or "") + "\n" + (res.stdout or "")
+    matches = re.findall(r"time=(\d+):(\d+):(\d+(?:\.\d+)?)", combined)
+    if matches:
+        hh, mm, ss = matches[-1]
+        total = int(hh) * 3600 + int(mm) * 60 + float(ss)
+        if total > 1.0:
+            return total
+    return 65.0
 
 
 def load_font(size: int, bold: bool = False):
@@ -70,7 +70,6 @@ def build_thumbnail(data: dict, out_path: str) -> None:
     img = Image.new("RGB", (w, h), (14, 18, 34))
     draw = ImageDraw.Draw(img)
 
-    # Smooth background gradient blocks
     for x in range(0, w, 16):
         ratio = x / w
         r = int(14 + ratio * 28)
@@ -78,7 +77,6 @@ def build_thumbnail(data: dict, out_path: str) -> None:
         b = int(34 + math.sin(ratio * math.pi) * 45)
         draw.rectangle([x, 0, x + 16, h], fill=(r, g, b))
 
-    # Accent bar & badge
     draw.rectangle([60, 60, 340, 112], fill=(239, 68, 68))
     badge_font = load_font(28, bold=True)
     draw.text((82, 70), "TRENDNOVA", font=badge_font, fill=(255, 255, 255))
@@ -99,7 +97,6 @@ def build_short_video(voice_path: str, srt_path: str, out_video_path: str) -> No
     duration = get_audio_duration(voice_path) + 0.5
     dur_str = f"{duration:.2f}"
 
-    # Visual background (1080x1920) + subtle ambient background music (zero copyright risk)
     base_cmd = [
         "ffmpeg",
         "-y",
@@ -119,7 +116,7 @@ def build_short_video(voice_path: str, srt_path: str, out_video_path: str) -> No
             "drawbox=x=0:y=1640:w=1080:h=8:color=#38bdf8@0.75:t=fill[bg];"
             "[1:a]lowpass=f=240,volume=0.035[bgm];"
             "[2:a]volume=1.15[voice];"
-            "[bgm][voice]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+            "[bgm][voice]amix=inputs=2:duration=shortest:dropout_transition=2[aout]"
         ),
         "-map",
         "[bg]",
@@ -142,7 +139,6 @@ def build_short_video(voice_path: str, srt_path: str, out_video_path: str) -> No
     ]
     subprocess.run(base_cmd, check=True)
 
-    # Try burning subtitles if captions.srt exists and is non-empty
     if os.path.exists(srt_path) and os.path.getsize(srt_path) > 0:
         captioned_path = out_video_path.replace(".mp4", "_subbed.mp4")
         escaped_srt = srt_path.replace("\\", "/").replace(":", "\\:")
