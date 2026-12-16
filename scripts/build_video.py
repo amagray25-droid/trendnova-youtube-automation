@@ -3,15 +3,47 @@ import math
 import os
 import re
 import subprocess
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 
-STOPWORDS = {
-    "this", "that", "with", "from", "have", "were", "what", "when", "where",
-    "which", "their", "there", "about", "into", "after", "before", "being",
-    "could", "would", "should", "found", "inside", "along", "while", "still",
-    "single", "imagine", "emerging", "story", "video", "short", "shorts",
-}
+PALETTES = [
+    {
+        "sky_top": (34, 153, 238),
+        "sky_bot": (135, 218, 255),
+        "ground": (76, 187, 92),
+        "ground_dark": (48, 142, 64),
+        "accent": (255, 196, 20),
+        "burst": (255, 82, 82),
+        "sfx": "DHAMAKA!",
+    },
+    {
+        "sky_top": (255, 138, 43),
+        "sky_bot": (255, 214, 102),
+        "ground": (64, 168, 158),
+        "ground_dark": (38, 126, 118),
+        "accent": (255, 245, 130),
+        "burst": (255, 64, 129),
+        "sfx": "BOING!",
+    },
+    {
+        "sky_top": (118, 92, 245),
+        "sky_bot": (196, 178, 255),
+        "ground": (255, 179, 56),
+        "ground_dark": (218, 138, 24),
+        "accent": (92, 232, 180),
+        "burst": (255, 92, 54),
+        "sfx": "TWIST!",
+    },
+    {
+        "sky_top": (22, 178, 166),
+        "sky_bot": (148, 242, 224),
+        "ground": (244, 114, 94),
+        "ground_dark": (198, 78, 62),
+        "accent": (255, 218, 68),
+        "burst": (255, 196, 20),
+        "sfx": "POP!",
+    },
+]
 
 
 def get_audio_duration(audio_path: str) -> float:
@@ -50,7 +82,7 @@ def load_font(size: int, bold: bool = False):
 def split_into_beats(narration: str, num_beats: int = 4) -> list[str]:
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", narration.strip()) if s.strip()]
     if not sentences:
-        return [narration.strip() or "Trending breakdown"]
+        return [narration.strip() or "Comedy cartoon breakdown"]
 
     beats = []
     chunk_size = max(1, math.ceil(len(sentences) / num_beats))
@@ -59,47 +91,6 @@ def split_into_beats(narration: str, num_beats: int = 4) -> list[str]:
         if part:
             beats.append(part)
     return beats[:5]
-
-
-def extract_punch_word(beat_text: str, topic: str, index: int) -> str:
-    # Prefer meaningful numbers or strong topic/beat keywords
-    nums = re.findall(r"\b\d+\b", beat_text)
-    if index == 0 and nums:
-        return f"{nums[0]} CLUES" if index == 0 else nums[0]
-
-    candidates = []
-    for src in (beat_text, topic):
-        for w in re.findall(r"[A-Za-z]{5,}", src):
-            lw = w.lower()
-            if lw not in STOPWORDS and w.upper() not in candidates:
-                candidates.append(w.upper())
-
-    if candidates:
-        return candidates[index % len(candidates)]
-
-    fallback_words = re.findall(r"[A-Za-z0-9]{4,}", beat_text)
-    return fallback_words[0].upper() if fallback_words else "BREAKDOWN"
-
-
-def extract_clean_points(beat_text: str, max_items: int = 3) -> list[str]:
-    raw_clauses = [
-        c.strip(" .,-;:")
-        for c in re.split(r"[.!?]+|[,;]|(?:\band\b|\bbut\b|\bso\b)", beat_text, flags=re.IGNORECASE)
-        if len(c.strip()) >= 8
-    ]
-    points = []
-    for c in raw_clauses:
-        words = c.split()
-        short_c = " ".join(words[:7])
-        if short_c and short_c not in points:
-            points.append(short_c)
-        if len(points) >= max_items:
-            break
-
-    if not points:
-        words = beat_text.split()
-        points.append(" ".join(words[:7]))
-    return points
 
 
 def fit_lines(draw, text: str, max_w: int, font, max_lines: int) -> list[str]:
@@ -121,13 +112,13 @@ def fit_lines(draw, text: str, max_w: int, font, max_lines: int) -> list[str]:
     if len(lines) > max_lines:
         lines = lines[:max_lines]
         last = lines[-1]
-        while last and draw.textbbox((0, 0), last + "...", font=font)[2] - draw.textbbox((0, 0), last + "...", font=font)[0] > max_w:
+        while last and (draw.textbbox((0, 0), last + "...", font=font)[2] - draw.textbbox((0, 0), last + "...", font=font)[0]) > max_w:
             last = " ".join(last.split()[:-1])
         lines[-1] = (last + "...") if last else "..."
     return lines
 
 
-def draw_fitted_text(draw, text: str, x: int, y: int, max_w: int, font, fill, max_lines: int = 4, line_gap: int = 14) -> int:
+def draw_fitted_text(draw, text: str, x: int, y: int, max_w: int, font, fill, max_lines: int = 4, line_gap: int = 12) -> int:
     lines = fit_lines(draw, text, max_w, font, max_lines)
     curr_y = y
     for line in lines:
@@ -138,161 +129,153 @@ def draw_fitted_text(draw, text: str, x: int, y: int, max_w: int, font, fill, ma
     return curr_y
 
 
-def draw_subtle_grid(draw, w: int, h: int) -> None:
-    grid_color = (19, 21, 27)
-    step = 96
-    for x in range(0, w, step):
-        draw.line([(x, 0), (x, h)], fill=grid_color, width=1)
-    for y in range(0, h, step):
-        draw.line([(0, y), (w, y)], fill=grid_color, width=1)
+def draw_comic_starburst(draw, cx: int, cy: int, outer_r: int, inner_r: int, points: int, fill, outline=(17, 19, 24)):
+    pts = []
+    for i in range(points * 2):
+        angle = (math.pi / points) * i - math.pi / 2
+        r = outer_r if i % 2 == 0 else inner_r
+        pts.append((cx + r * math.cos(angle), cy + r * math.sin(angle)))
+    draw.polygon(pts, fill=fill, outline=outline)
 
 
-def draw_explainer_cards(draw, beat_idx: int, total_beats: int, beat_text: str, w: int) -> None:
-    points = extract_clean_points(beat_text, max_items=3)
-    mode = beat_idx % 2
+def draw_cartoon_backdrop(draw, w: int, h: int, pal: dict, idx: int) -> None:
+    # Vertical cartoon gradient sky
+    horizon_y = 1260
+    r1, g1, b1 = pal["sky_top"]
+    r2, g2, b2 = pal["sky_bot"]
+    for y in range(0, horizon_y, 8):
+        t = y / max(1, horizon_y)
+        col = (int(r1 + (r2 - r1) * t), int(g1 + (g2 - g1) * t), int(b1 + (b2 - b1) * t))
+        draw.rectangle([0, y, w, y + 8], fill=col)
 
-    if mode == 0:
-        # Clean horizontal/stacked key-point cards (never clipped)
-        card_x = 70
-        card_w = w - 140
-        start_y = 955
-        card_h = 98
-        gap = 18
+    # Halftone dots in upper corner
+    dot_col = (255, 255, 255)
+    for gx in range(80, 420, 48):
+        for gy in range(70, 260, 48):
+            if (gx + gy + idx * 48) % 96 == 0:
+                draw.ellipse([gx - 5, gy - 5, gx + 5, gy + 5], fill=dot_col)
 
-        badge_f = load_font(20, bold=True)
-        txt_f = load_font(28, bold=False)
+    # Cartoon sun with rays
+    sun_x = 880 if idx % 2 == 0 else 200
+    sun_y = 240
+    draw.ellipse([sun_x - 86, sun_y - 86, sun_x + 86, sun_y + 86], fill=pal["accent"], outline=(17, 19, 24), width=6)
 
-        for i, pt in enumerate(points[:3]):
-            y0 = start_y + i * (card_h + gap)
-            is_main = i == 0
-            border = (255, 122, 0) if is_main else (58, 62, 76)
-            fill_c = (24, 16, 10) if is_main else (15, 16, 22)
-            tag = f"POINT 0{i + 1}"
+    # Fluffy cartoon clouds
+    cloud_x = 180 if idx % 2 == 0 else 560
+    cloud_y = 330
+    for dx, dy, rad in [(-55, 10, 42), (-15, -12, 54), (30, -4, 48), (68, 12, 38)]:
+        draw.ellipse(
+            [cloud_x + dx - rad, cloud_y + dy - rad, cloud_x + dx + rad, cloud_y + dy + rad],
+            fill=(255, 255, 255),
+            outline=(17, 19, 24),
+            width=5,
+        )
 
-            draw.rounded_rectangle([card_x, y0, card_x + card_w, y0 + card_h], radius=20, fill=fill_c, outline=border, width=2)
-            draw.rounded_rectangle([card_x + 20, y0 + 18, card_x + 132, y0 + 50], radius=10, fill=(255, 122, 0) if is_main else (36, 38, 48))
-            draw.text((card_x + 32, y0 + 23), tag, font=badge_f, fill=(10, 10, 12) if is_main else (220, 225, 235))
-            draw_fitted_text(draw, pt, card_x + 150, y0 + 22, card_w - 172, txt_f, (245, 248, 252), max_lines=2, line_gap=6)
-    else:
-        # Two clean side-by-side highlight cards + bottom summary strip
-        card_w = 452
-        card_h = 185
-        gap = 36
-        lx = (w - (2 * card_w + gap)) // 2
-        rx = lx + card_w + gap
-        y0 = 960
-
-        hdr_f = load_font(20, bold=True)
-        txt_f = load_font(27, bold=False)
-
-        p_left = points[0] if len(points) > 0 else beat_text
-        p_right = points[1] if len(points) > 1 else p_left
-
-        draw.rounded_rectangle([lx, y0, lx + card_w, y0 + card_h], radius=22, fill=(15, 16, 22), outline=(68, 72, 86), width=2)
-        draw.text((lx + 22, y0 + 18), "KEY DETAIL", font=hdr_f, fill=(180, 186, 198))
-        draw_fitted_text(draw, p_left, lx + 22, y0 + 56, card_w - 44, txt_f, (238, 242, 248), max_lines=3, line_gap=8)
-
-        draw.rounded_rectangle([rx, y0, rx + card_w, y0 + card_h], radius=22, fill=(25, 16, 9), outline=(255, 122, 0), width=2)
-        draw.text((rx + 22, y0 + 18), "WHY IT MATTERS", font=hdr_f, fill=(255, 145, 35))
-        draw_fitted_text(draw, p_right, rx + 22, y0 + 56, card_w - 44, txt_f, (255, 250, 244), max_lines=3, line_gap=8)
-
-        if len(points) > 2:
-            sy = y0 + card_h + 22
-            draw.rounded_rectangle([lx, sy, rx + card_w, sy + 88], radius=18, fill=(16, 17, 23), outline=(54, 58, 72), width=2)
-            draw_fitted_text(draw, points[2], lx + 24, sy + 22, (2 * card_w + gap) - 48, txt_f, (245, 248, 252), max_lines=2, line_gap=6)
-
-    # Progress bar at bottom of visual zone
-    foot_y = 1315
-    draw.rounded_rectangle([70, foot_y, w - 70, foot_y + 12], radius=6, fill=(26, 28, 36))
-    prog_ratio = (beat_idx + 1) / max(1, total_beats)
-    draw.rounded_rectangle([70, foot_y, 70 + int((w - 140) * prog_ratio), foot_y + 12], radius=6, fill=(255, 122, 0))
+    # Cartoon ground & road strip
+    draw.rectangle([0, horizon_y, w, h], fill=pal["ground"], outline=(17, 19, 24), width=6)
+    draw.rectangle([0, horizon_y + 140, w, horizon_y + 270], fill=(64, 68, 78), outline=(17, 19, 24), width=5)
+    for dx in range(40, w, 140):
+        draw.rectangle([dx, horizon_y + 196, dx + 75, horizon_y + 214], fill=(255, 220, 75))
 
 
-def make_kinetic_slide(
+def make_cartoon_slide(
     beat_text: str,
-    punch_word: str,
     beat_idx: int,
     total_beats: int,
     topic: str,
     out_path: str,
 ) -> None:
     w, h = 1080, 1920
-    img = Image.new("RGB", (w, h), (8, 9, 12))
-
-    glow = Image.new("RGB", (w, h), (8, 9, 12))
-    gdraw = ImageDraw.Draw(glow)
-    center_y = 630 if beat_idx % 2 == 0 else 750
-    gdraw.ellipse([140, center_y - 260, w - 140, center_y + 260], fill=(120, 42, 0))
-    gdraw.ellipse([260, center_y - 150, w - 260, center_y + 150], fill=(217, 82, 0))
-    glow = glow.filter(ImageFilter.GaussianBlur(radius=95))
-    img = Image.blend(img, glow, alpha=0.72)
-
+    pal = PALETTES[beat_idx % len(PALETTES)]
+    img = Image.new("RGB", (w, h), pal["sky_top"])
     draw = ImageDraw.Draw(img)
-    draw_subtle_grid(draw, w, h)
 
-    pill_label = f"TRENDNOVA  •  PART {beat_idx + 1}/{total_beats}"
-    pill_font = load_font(25, bold=True)
-    draw.rounded_rectangle([70, 115, 445, 173], radius=28, fill=(22, 23, 30), outline=(255, 115, 0), width=2)
-    draw.text((98, 129), pill_label, font=pill_font, fill=(255, 155, 50))
+    draw_cartoon_backdrop(draw, w, h, pal, beat_idx)
 
+    # Top comic panel tag
+    tag_f = load_font(26, bold=True)
+    draw.rounded_rectangle([64, 68, 430, 128], radius=20, fill=(255, 255, 255), outline=(17, 19, 24), width=5)
+    draw.text((88, 82), f"SCENE {beat_idx + 1} OF {total_beats}", font=tag_f, fill=(17, 19, 24))
+
+    # Comic SFX starburst badge on right
+    sfx_cx = 865 if beat_idx % 2 == 0 else 855
+    sfx_cy = 520
+    draw_comic_starburst(draw, sfx_cx, sfx_cy, 125, 76, 10, pal["burst"], outline=(17, 19, 24))
+    sfx_f = load_font(28, bold=True)
+    sfx_txt = pal["sfx"]
+    sb = draw.textbbox((0, 0), sfx_txt, font=sfx_f)
+    draw.text((sfx_cx - (sb[2] - sb[0]) // 2, sfx_cy - (sb[3] - sb[1]) // 2), sfx_txt, font=sfx_f, fill=(255, 255, 255))
+
+    # Topic strip
     if topic:
-        topic_font = load_font(28, bold=False)
-        draw_fitted_text(draw, topic, 70, 202, w - 140, topic_font, (170, 176, 190), max_lines=2, line_gap=8)
+        top_f = load_font(28, bold=True)
+        draw.rounded_rectangle([64, 152, w - 64, 214], radius=18, fill=(17, 19, 24))
+        draw_fitted_text(draw, topic, 86, 166, w - 172, top_f, pal["accent"], max_lines=1, line_gap=6)
 
-    punch_font = load_font(88, bold=True)
-    draw_fitted_text(draw, punch_word, 70, 322, w - 140, punch_font, (255, 122, 0), max_lines=1, line_gap=6)
+    # Main comic speech/narration bubble
+    bub_x0, bub_y0 = 64, 420
+    bub_x1, bub_y1 = w - 64, 1140
+    # Drop shadow
+    draw.rounded_rectangle([bub_x0 + 12, bub_y0 + 12, bub_x1 + 12, bub_y1 + 12], radius=38, fill=(17, 19, 24))
+    draw.rounded_rectangle([bub_x0, bub_y0, bub_x1, bub_y1], radius=38, fill=(255, 255, 255), outline=(17, 19, 24), width=6)
 
-    draw.rounded_rectangle([70, 438, 340, 450], radius=6, fill=(255, 122, 0))
+    # Bubble pointer triangle at bottom
+    ptr_x = 240 if beat_idx % 2 == 0 else 760
+    draw.polygon([(ptr_x, bub_y1 - 2), (ptr_x + 70, bub_y1 - 2), (ptr_x + 25, bub_y1 + 68)], fill=(255, 255, 255), outline=(17, 19, 24))
 
-    card_top = 480
-    card_bottom = 918
-    draw.rounded_rectangle(
-        [65, card_top, w - 65, card_bottom],
-        radius=34,
-        fill=(16, 17, 23),
-        outline=(56, 58, 72),
-        width=2,
-    )
+    body_f = load_font(44, bold=True)
+    draw_fitted_text(draw, beat_text, bub_x0 + 44, bub_y0 + 46, (bub_x1 - bub_x0) - 88, body_f, (17, 19, 24), max_lines=7, line_gap=16)
 
-    body_font = load_font(38, bold=True)
-    draw_fitted_text(draw, beat_text, 100, card_top + 38, w - 200, body_font, (248, 250, 252), max_lines=5, line_gap=14)
-
-    draw_explainer_cards(draw, beat_idx, total_beats, beat_text, w)
+    # Bottom cartoon punch banner
+    ban_y0 = 1520
+    ban_y1 = 1690
+    draw.rounded_rectangle([76, ban_y0 + 10, w - 52, ban_y1 + 10], radius=24, fill=(17, 19, 24))
+    draw.rounded_rectangle([64, ban_y0, w - 64, ban_y1], radius=24, fill=pal["accent"], outline=(17, 19, 24), width=5)
+    ban_f = load_font(34, bold=True)
+    punch_line = " ".join(beat_text.split()[:6]).upper()
+    draw_fitted_text(draw, punch_line, 92, ban_y0 + 24, w - 184, ban_f, (17, 19, 24), max_lines=2, line_gap=8)
 
     img.save(out_path, "JPEG", quality=92)
 
 
 def build_thumbnail(data: dict, out_path: str) -> None:
     w, h = 1280, 720
-    img = Image.new("RGB", (w, h), (8, 9, 12))
-    glow = Image.new("RGB", (w, h), (8, 9, 12))
-    gdraw = ImageDraw.Draw(glow)
-    gdraw.ellipse([520, 80, 1220, 640], fill=(185, 68, 0))
-    glow = glow.filter(ImageFilter.GaussianBlur(radius=80))
-    img = Image.blend(img, glow, alpha=0.75)
-
+    pal = PALETTES[0]
+    img = Image.new("RGB", (w, h), pal["sky_top"])
     draw = ImageDraw.Draw(img)
-    draw_subtle_grid(draw, w, h)
-    draw.rounded_rectangle([60, 58, 300, 110], radius=24, fill=(255, 106, 0))
-    badge_font = load_font(28, bold=True)
-    draw.text((86, 69), "TRENDNOVA", font=badge_font, fill=(10, 10, 12))
 
-    hook_text = (data.get("thumbnail_text") or data.get("selected_topic") or "TRENDING NOW").upper()
-    hook_font = load_font(74, bold=True)
-    next_y = draw_fitted_text(draw, hook_text, 60, 165, w - 120, hook_font, (255, 255, 255), max_lines=3, line_gap=14)
+    for y in range(0, h, 8):
+        t = y / max(1, h)
+        r = int(pal["sky_top"][0] + (pal["sky_bot"][0] - pal["sky_top"][0]) * t)
+        g = int(pal["sky_top"][1] + (pal["sky_bot"][1] - pal["sky_top"][1]) * t)
+        b = int(pal["sky_top"][2] + (pal["sky_bot"][2] - pal["sky_top"][2]) * t)
+        draw.rectangle([0, y, w, y + 8], fill=(r, g, b))
 
-    topic_text = data.get("selected_topic", "")
-    if topic_text:
-        sub_font = load_font(32, bold=False)
-        draw_fitted_text(draw, topic_text, 60, max(next_y + 24, 480), w - 120, sub_font, (226, 232, 240), max_lines=2, line_gap=10)
+    draw_comic_starburst(draw, 1080, 175, 115, 70, 10, pal["burst"], outline=(17, 19, 24))
+    sfx_f = load_font(26, bold=True)
+    draw.text((1025, 160), "TOON!", font=sfx_f, fill=(255, 255, 255))
+
+    draw.rounded_rectangle([60, 52, 330, 108], radius=18, fill=pal["accent"], outline=(17, 19, 24), width=5)
+    badge_f = load_font(28, bold=True)
+    draw.text((84, 65), "TRENDNOVA", font=badge_f, fill=(17, 19, 24))
+
+    draw.rounded_rectangle([60, 145, w - 60, 540], radius=28, fill=(255, 255, 255), outline=(17, 19, 24), width=6)
+    hook_txt = (data.get("thumbnail_text") or data.get("selected_topic") or "COMEDY BREAKDOWN").upper()
+    hook_f = load_font(72, bold=True)
+    draw_fitted_text(draw, hook_txt, 95, 180, w - 190, hook_f, (17, 19, 24), max_lines=3, line_gap=14)
+
+    topic_txt = data.get("selected_topic", "")
+    if topic_txt:
+        sub_f = load_font(30, bold=True)
+        draw_fitted_text(draw, topic_txt, 60, 575, w - 120, sub_f, (17, 19, 24), max_lines=2, line_gap=8)
 
     img.save(out_path, "JPEG", quality=92)
 
 
-def build_kinetic_video(voice_path: str, slide_paths: list[str], out_video_path: str) -> None:
+def build_cartoon_video(voice_path: str, slide_paths: list[str], out_video_path: str) -> None:
     duration = get_audio_duration(voice_path) + 0.4
     n = max(1, len(slide_paths))
-    fade_dur = 0.35
+    fade_dur = 0.30
     per_slide = max(2.5, (duration + fade_dur * max(0, n - 1)) / n)
 
     inputs = []
@@ -306,7 +289,7 @@ def build_kinetic_video(voice_path: str, slide_paths: list[str], out_video_path:
         "-f",
         "lavfi",
         "-i",
-        f"sine=frequency=110:beep_factor=1:sample_rate=44100:duration={duration:.2f}",
+        f"sine=frequency=146:beep_factor=1:sample_rate=44100:duration={duration:.2f}",
         "-i",
         voice_path,
     ])
@@ -318,13 +301,13 @@ def build_kinetic_video(voice_path: str, slide_paths: list[str], out_video_path:
         if idx % 2 == 0:
             expr = (
                 f"[{idx}:v]scale=1166:2074,crop=1080:1920:"
-                f"'(iw-ow)*(0.5+0.25*sin(t*0.8))':'(ih-oh)*(0.5+0.25*cos(t*0.8))',"
+                f"'(iw-ow)*(0.5+0.25*sin(t*1.1))':'(ih-oh)*(0.5+0.25*cos(t*1.1))',"
                 f"setsar=1,format=yuv420p[{lbl}]"
             )
         else:
             expr = (
                 f"[{idx}:v]scale=1144:2034,crop=1080:1920:"
-                f"'(iw-ow)*(0.5-0.25*sin(t*0.8))':'(ih-oh)*(0.5-0.25*cos(t*0.8))',"
+                f"'(iw-ow)*(0.5-0.25*sin(t*1.1))':'(ih-oh)*(0.5-0.25*cos(t*1.1))',"
                 f"setsar=1,format=yuv420p[{lbl}]"
             )
         fc_parts.append(expr)
@@ -339,11 +322,11 @@ def build_kinetic_video(voice_path: str, slide_paths: list[str], out_video_path:
             offset = max(0.2, idx * per_slide - idx * fade_dur)
             out_lbl = "vout" if idx == n - 1 else f"xf{idx}"
             fc_parts.append(
-                f"[{curr_label}][{nxt_label}]xfade=transition=fade:duration={fade_dur:.2f}:offset={offset:.2f}[{out_lbl}]"
+                f"[{curr_label}][{nxt_label}]xfade=transition=slideleft:duration={fade_dur:.2f}:offset={offset:.2f}[{out_lbl}]"
             )
             curr_label = out_lbl
 
-    fc_parts.append(f"[{bgm_idx}:a]lowpass=f=220,volume=0.03[bgm]")
+    fc_parts.append(f"[{bgm_idx}:a]lowpass=f=260,volume=0.025[bgm]")
     fc_parts.append(f"[{voice_idx}:a]volume=1.15[voice]")
     fc_parts.append("[bgm][voice]amix=inputs=2:duration=shortest:dropout_transition=2[aout]")
 
@@ -376,7 +359,7 @@ def build_kinetic_video(voice_path: str, slide_paths: list[str], out_video_path:
     try:
         subprocess.run(cmd, check=True)
     except Exception as e:
-        print(f"Warning: xfade/motion pass fallback ({e}), rendering simple slide sequence...")
+        print(f"Warning: cartoon transition pass fallback ({e}), rendering simple slide sequence...")
         simple_cmd = [
             "ffmpeg",
             "-y",
@@ -427,12 +410,11 @@ def main():
     slide_paths = []
     for idx, beat in enumerate(beats):
         sp = os.path.join("output", f"slide_{idx + 1}.jpg")
-        punch = extract_punch_word(beat, topic, idx)
-        make_kinetic_slide(beat, punch, idx, len(beats), topic, sp)
+        make_cartoon_slide(beat, idx, len(beats), topic, sp)
         slide_paths.append(sp)
 
-    print(f"Rendering refined visual explainer Short across {len(slide_paths)} parts...")
-    build_kinetic_video(voice_path, slide_paths, video_path)
+    print(f"Rendering 2D cartoon comic Short across {len(slide_paths)} scenes...")
+    build_cartoon_video(voice_path, slide_paths, video_path)
 
     print("SUCCESS: Created", video_path, f"({os.path.getsize(video_path)} bytes)")
     print("SUCCESS: Created", thumb_path, f"({os.path.getsize(thumb_path)} bytes)")
