@@ -6,6 +6,14 @@ import subprocess
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 
+STOPWORDS = {
+    "this", "that", "with", "from", "have", "were", "what", "when", "where",
+    "which", "their", "there", "about", "into", "after", "before", "being",
+    "could", "would", "should", "found", "inside", "along", "while", "still",
+    "single", "imagine", "emerging", "story", "video", "short", "shorts",
+}
+
+
 def get_audio_duration(audio_path: str) -> float:
     cmd = ["ffmpeg", "-i", audio_path, "-f", "null", "-"]
     res = subprocess.run(cmd, capture_output=True, text=True)
@@ -53,39 +61,48 @@ def split_into_beats(narration: str, num_beats: int = 4) -> list[str]:
     return beats[:5]
 
 
-def extract_punch_word(text: str, index: int) -> str:
-    words = re.findall(r"[A-Za-z0-9]{4,}", text)
-    if words:
-        pick = words[min(index, len(words) - 1)]
-        return pick.upper()
-    return "BREAKDOWN"
+def extract_punch_word(beat_text: str, topic: str, index: int) -> str:
+    # Prefer meaningful numbers or strong topic/beat keywords
+    nums = re.findall(r"\b\d+\b", beat_text)
+    if index == 0 and nums:
+        return f"{nums[0]} CLUES" if index == 0 else nums[0]
+
+    candidates = []
+    for src in (beat_text, topic):
+        for w in re.findall(r"[A-Za-z]{5,}", src):
+            lw = w.lower()
+            if lw not in STOPWORDS and w.upper() not in candidates:
+                candidates.append(w.upper())
+
+    if candidates:
+        return candidates[index % len(candidates)]
+
+    fallback_words = re.findall(r"[A-Za-z0-9]{4,}", beat_text)
+    return fallback_words[0].upper() if fallback_words else "BREAKDOWN"
 
 
-def extract_key_points(beat_text: str, max_items: int = 3) -> list[str]:
-    parts = [
-        p.strip(" ,;-")
-        for p in re.split(
-            r"[,;]|(?:\band\b|\bbut\b|\bso\b|\binstead\b|\bbecause\b)",
-            beat_text,
-            flags=re.IGNORECASE,
-        )
-        if p.strip()
+def extract_clean_points(beat_text: str, max_items: int = 3) -> list[str]:
+    raw_clauses = [
+        c.strip(" .,-;:")
+        for c in re.split(r"[.!?]+|[,;]|(?:\band\b|\bbut\b|\bso\b)", beat_text, flags=re.IGNORECASE)
+        if len(c.strip()) >= 8
     ]
-    if len(parts) >= 2:
-        cleaned = []
-        for p in parts[:max_items]:
-            words = p.split()
-            cleaned.append(" ".join(words[:6]))
-        return cleaned
+    points = []
+    for c in raw_clauses:
+        words = c.split()
+        short_c = " ".join(words[:7])
+        if short_c and short_c not in points:
+            points.append(short_c)
+        if len(points) >= max_items:
+            break
 
-    words = beat_text.split()
-    if len(words) >= 6:
-        mid = len(words) // 2
-        return [" ".join(words[:mid])[:44], " ".join(words[mid:])[:44]]
-    return [beat_text[:46]]
+    if not points:
+        words = beat_text.split()
+        points.append(" ".join(words[:7]))
+    return points
 
 
-def draw_wrapped(draw, text: str, x: int, y: int, max_w: int, font, fill, max_lines: int = 4, line_gap: int = 14) -> int:
+def fit_lines(draw, text: str, max_w: int, font, max_lines: int) -> list[str]:
     words = text.split()
     lines = []
     cur = ""
@@ -101,8 +118,19 @@ def draw_wrapped(draw, text: str, x: int, y: int, max_w: int, font, fill, max_li
     if cur:
         lines.append(cur)
 
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        last = lines[-1]
+        while last and draw.textbbox((0, 0), last + "...", font=font)[2] - draw.textbbox((0, 0), last + "...", font=font)[0] > max_w:
+            last = " ".join(last.split()[:-1])
+        lines[-1] = (last + "...") if last else "..."
+    return lines
+
+
+def draw_fitted_text(draw, text: str, x: int, y: int, max_w: int, font, fill, max_lines: int = 4, line_gap: int = 14) -> int:
+    lines = fit_lines(draw, text, max_w, font, max_lines)
     curr_y = y
-    for line in lines[:max_lines]:
+    for line in lines:
         bbox = draw.textbbox((0, 0), line, font=font)
         h = (bbox[3] - bbox[1]) + line_gap
         draw.text((x, curr_y), line, font=font, fill=fill)
@@ -111,101 +139,70 @@ def draw_wrapped(draw, text: str, x: int, y: int, max_w: int, font, fill, max_li
 
 
 def draw_subtle_grid(draw, w: int, h: int) -> None:
-    """Adds a subtle documentary map/blueprint grid in background."""
-    grid_color = (20, 22, 28)
-    step = 90
+    grid_color = (19, 21, 27)
+    step = 96
     for x in range(0, w, step):
         draw.line([(x, 0), (x, h)], fill=grid_color, width=1)
     for y in range(0, h, step):
         draw.line([(0, y), (w, y)], fill=grid_color, width=1)
 
 
-def draw_explainer_visual(draw, beat_idx: int, total_beats: int, beat_text: str, w: int) -> None:
-    """Renders structured documentary explainer visuals below the main card."""
-    visual_top = 965
-    points = extract_key_points(beat_text, max_items=3)
-    stage = beat_idx % 3
+def draw_explainer_cards(draw, beat_idx: int, total_beats: int, beat_text: str, w: int) -> None:
+    points = extract_clean_points(beat_text, max_items=3)
+    mode = beat_idx % 2
 
-    if stage == 0:
-        # 3-Step Cause -> Mechanism -> Outcome Flow
-        stages = ["01  TRIGGER", "02  MECHANISM", "03  OUTCOME"]
-        items = [
-            points[0] if len(points) > 0 else "Initial event or signal",
-            points[1] if len(points) > 1 else "How system processes it",
-            points[2] if len(points) > 2 else "Final real-world effect",
-        ]
-        box_w = 272
-        box_h = 245
-        gap = 52
-        start_x = (w - (3 * box_w + 2 * gap)) // 2
+    if mode == 0:
+        # Clean horizontal/stacked key-point cards (never clipped)
+        card_x = 70
+        card_w = w - 140
+        start_y = 955
+        card_h = 98
+        gap = 18
 
-        hdr_f = load_font(20, bold=True)
-        txt_f = load_font(23, bold=False)
-        arr_f = load_font(36, bold=True)
+        badge_f = load_font(20, bold=True)
+        txt_f = load_font(28, bold=False)
 
-        for i in range(3):
-            x0 = start_x + i * (box_w + gap)
-            y0 = visual_top
-            highlight = i == 2
-            border = (255, 122, 0) if highlight else (68, 72, 86)
-            hdr_col = (255, 145, 35) if highlight else (175, 182, 196)
+        for i, pt in enumerate(points[:3]):
+            y0 = start_y + i * (card_h + gap)
+            is_main = i == 0
+            border = (255, 122, 0) if is_main else (58, 62, 76)
+            fill_c = (24, 16, 10) if is_main else (15, 16, 22)
+            tag = f"POINT 0{i + 1}"
 
-            draw.rounded_rectangle([x0, y0, x0 + box_w, y0 + box_h], radius=22, fill=(15, 16, 22), outline=border, width=2)
-            draw.text((x0 + 18, y0 + 16), stages[i], font=hdr_f, fill=hdr_col)
-            draw.line([(x0 + 18, y0 + 50), (x0 + box_w - 18, y0 + 50)], fill=(42, 44, 56), width=2)
-            draw_wrapped(draw, items[i], x0 + 18, y0 + 66, box_w - 36, txt_f, (242, 245, 250), max_lines=5, line_gap=8)
-
-            if i < 2:
-                draw.text((x0 + box_w + 10, y0 + box_h // 2 - 20), "->", font=arr_f, fill=(255, 122, 0))
-
-    elif stage == 1:
-        # Side-by-Side Reality / Comparison Cards
+            draw.rounded_rectangle([card_x, y0, card_x + card_w, y0 + card_h], radius=20, fill=fill_c, outline=border, width=2)
+            draw.rounded_rectangle([card_x + 20, y0 + 18, card_x + 132, y0 + 50], radius=10, fill=(255, 122, 0) if is_main else (36, 38, 48))
+            draw.text((card_x + 32, y0 + 23), tag, font=badge_f, fill=(10, 10, 12) if is_main else (220, 225, 235))
+            draw_fitted_text(draw, pt, card_x + 150, y0 + 22, card_w - 172, txt_f, (245, 248, 252), max_lines=2, line_gap=6)
+    else:
+        # Two clean side-by-side highlight cards + bottom summary strip
         card_w = 452
-        card_h = 265
+        card_h = 185
         gap = 36
         lx = (w - (2 * card_w + gap)) // 2
         rx = lx + card_w + gap
-        y0 = visual_top
+        y0 = 960
 
-        hdr_f = load_font(22, bold=True)
-        txt_f = load_font(25, bold=False)
+        hdr_f = load_font(20, bold=True)
+        txt_f = load_font(27, bold=False)
 
-        left_pt = points[0] if len(points) > 0 else "Common surface assumption"
-        right_pt = points[1] if len(points) > 1 else "Underlying real factor"
+        p_left = points[0] if len(points) > 0 else beat_text
+        p_right = points[1] if len(points) > 1 else p_left
 
-        draw.rounded_rectangle([lx, y0, lx + card_w, y0 + card_h], radius=24, fill=(16, 17, 23), outline=(82, 88, 104), width=2)
-        draw.text((lx + 22, y0 + 18), "SURFACE VIEW", font=hdr_f, fill=(165, 173, 188))
-        draw.line([(lx + 22, y0 + 54), (lx + card_w - 22, y0 + 54)], fill=(42, 44, 56), width=2)
-        draw_wrapped(draw, left_pt, lx + 22, y0 + 70, card_w - 44, txt_f, (210, 216, 226), max_lines=5, line_gap=10)
+        draw.rounded_rectangle([lx, y0, lx + card_w, y0 + card_h], radius=22, fill=(15, 16, 22), outline=(68, 72, 86), width=2)
+        draw.text((lx + 22, y0 + 18), "KEY DETAIL", font=hdr_f, fill=(180, 186, 198))
+        draw_fitted_text(draw, p_left, lx + 22, y0 + 56, card_w - 44, txt_f, (238, 242, 248), max_lines=3, line_gap=8)
 
-        draw.rounded_rectangle([rx, y0, rx + card_w, y0 + card_h], radius=24, fill=(28, 17, 9), outline=(255, 122, 0), width=3)
-        draw.text((rx + 22, y0 + 18), "DEEPER REALITY", font=hdr_f, fill=(255, 140, 25))
-        draw.line([(rx + 22, y0 + 54), (rx + card_w - 22, y0 + 54)], fill=(85, 48, 18), width=2)
-        draw_wrapped(draw, right_pt, rx + 22, y0 + 70, card_w - 44, txt_f, (255, 250, 245), max_lines=5, line_gap=10)
+        draw.rounded_rectangle([rx, y0, rx + card_w, y0 + card_h], radius=22, fill=(25, 16, 9), outline=(255, 122, 0), width=2)
+        draw.text((rx + 22, y0 + 18), "WHY IT MATTERS", font=hdr_f, fill=(255, 145, 35))
+        draw_fitted_text(draw, p_right, rx + 22, y0 + 56, card_w - 44, txt_f, (255, 250, 244), max_lines=3, line_gap=8)
 
-    else:
-        # Key Pillars / Impact Bars
-        bar_x = 85
-        bar_w = w - 170
-        bar_h = 32
-        metrics = [
-            ("CONTEXT", 0.88, points[0] if len(points) > 0 else "Why this matters right now"),
-            ("MECHANIC", 0.94, points[1] if len(points) > 1 else "Core factor driving change"),
-            ("TAKEAWAY", 0.84, points[2] if len(points) > 2 else "Bottom line to remember"),
-        ]
-        lbl_f = load_font(22, bold=True)
+        if len(points) > 2:
+            sy = y0 + card_h + 22
+            draw.rounded_rectangle([lx, sy, rx + card_w, sy + 88], radius=18, fill=(16, 17, 23), outline=(54, 58, 72), width=2)
+            draw_fitted_text(draw, points[2], lx + 24, sy + 22, (2 * card_w + gap) - 48, txt_f, (245, 248, 252), max_lines=2, line_gap=6)
 
-        curr_y = visual_top - 10
-        for label, ratio, detail in metrics:
-            draw.text((bar_x, curr_y), f"{label}:  {detail[:40]}", font=lbl_f, fill=(225, 230, 238))
-            by = curr_y + 34
-            draw.rounded_rectangle([bar_x, by, bar_x + bar_w, by + bar_h], radius=16, fill=(22, 23, 30), outline=(58, 60, 74), width=1)
-            fill_w = max(84, int(bar_w * ratio))
-            draw.rounded_rectangle([bar_x, by, bar_x + fill_w, by + bar_h], radius=16, fill=(255, 118, 0))
-            curr_y += 88
-
-    # Bottom documentary chapter indicator bar
-    foot_y = 1320
+    # Progress bar at bottom of visual zone
+    foot_y = 1315
     draw.rounded_rectangle([70, foot_y, w - 70, foot_y + 12], radius=6, fill=(26, 28, 36))
     prog_ratio = (beat_idx + 1) / max(1, total_beats)
     draw.rounded_rectangle([70, foot_y, 70 + int((w - 140) * prog_ratio), foot_y + 12], radius=6, fill=(255, 122, 0))
@@ -240,15 +237,15 @@ def make_kinetic_slide(
 
     if topic:
         topic_font = load_font(28, bold=False)
-        draw_wrapped(draw, topic, 70, 202, w - 140, topic_font, (170, 176, 190), max_lines=2)
+        draw_fitted_text(draw, topic, 70, 202, w - 140, topic_font, (170, 176, 190), max_lines=2, line_gap=8)
 
-    punch_font = load_font(96, bold=True)
-    draw.text((70, 325), punch_word, font=punch_font, fill=(255, 122, 0))
+    punch_font = load_font(88, bold=True)
+    draw_fitted_text(draw, punch_word, 70, 322, w - 140, punch_font, (255, 122, 0), max_lines=1, line_gap=6)
 
-    draw.rounded_rectangle([70, 445, 340, 457], radius=6, fill=(255, 122, 0))
+    draw.rounded_rectangle([70, 438, 340, 450], radius=6, fill=(255, 122, 0))
 
-    card_top = 488
-    card_bottom = 925
+    card_top = 480
+    card_bottom = 918
     draw.rounded_rectangle(
         [65, card_top, w - 65, card_bottom],
         radius=34,
@@ -257,10 +254,10 @@ def make_kinetic_slide(
         width=2,
     )
 
-    body_font = load_font(39, bold=True)
-    draw_wrapped(draw, beat_text, 100, card_top + 40, w - 200, body_font, (248, 250, 252), max_lines=5, line_gap=14)
+    body_font = load_font(38, bold=True)
+    draw_fitted_text(draw, beat_text, 100, card_top + 38, w - 200, body_font, (248, 250, 252), max_lines=5, line_gap=14)
 
-    draw_explainer_visual(draw, beat_idx, total_beats, beat_text, w)
+    draw_explainer_cards(draw, beat_idx, total_beats, beat_text, w)
 
     img.save(out_path, "JPEG", quality=92)
 
@@ -281,13 +278,13 @@ def build_thumbnail(data: dict, out_path: str) -> None:
     draw.text((86, 69), "TRENDNOVA", font=badge_font, fill=(10, 10, 12))
 
     hook_text = (data.get("thumbnail_text") or data.get("selected_topic") or "TRENDING NOW").upper()
-    hook_font = load_font(76, bold=True)
-    next_y = draw_wrapped(draw, hook_text, 60, 165, w - 120, hook_font, (255, 255, 255), max_lines=3)
+    hook_font = load_font(74, bold=True)
+    next_y = draw_fitted_text(draw, hook_text, 60, 165, w - 120, hook_font, (255, 255, 255), max_lines=3, line_gap=14)
 
     topic_text = data.get("selected_topic", "")
     if topic_text:
         sub_font = load_font(32, bold=False)
-        draw_wrapped(draw, topic_text, 60, max(next_y + 24, 480), w - 120, sub_font, (226, 232, 240), max_lines=2)
+        draw_fitted_text(draw, topic_text, 60, max(next_y + 24, 480), w - 120, sub_font, (226, 232, 240), max_lines=2, line_gap=10)
 
     img.save(out_path, "JPEG", quality=92)
 
@@ -430,11 +427,11 @@ def main():
     slide_paths = []
     for idx, beat in enumerate(beats):
         sp = os.path.join("output", f"slide_{idx + 1}.jpg")
-        punch = extract_punch_word(beat, idx)
+        punch = extract_punch_word(beat, topic, idx)
         make_kinetic_slide(beat, punch, idx, len(beats), topic, sp)
         slide_paths.append(sp)
 
-    print(f"Rendering documentary visual explainer Short across {len(slide_paths)} parts...")
+    print(f"Rendering refined visual explainer Short across {len(slide_paths)} parts...")
     build_kinetic_video(voice_path, slide_paths, video_path)
 
     print("SUCCESS: Created", video_path, f"({os.path.getsize(video_path)} bytes)")
