@@ -97,7 +97,7 @@ def make_kinetic_slide(
     w, h = 1080, 1920
     img = Image.new("RGB", (w, h), (8, 8, 10))
 
-    # Warm amber/orange glow orb behind center/upper-middle
+    # Warm amber/orange glow orb
     glow = Image.new("RGB", (w, h), (8, 8, 10))
     gdraw = ImageDraw.Draw(glow)
     center_y = 690 if beat_idx % 2 == 0 else 780
@@ -169,7 +169,7 @@ def build_thumbnail(data: dict, out_path: str) -> None:
     img.save(out_path, "JPEG", quality=92)
 
 
-def build_kinetic_video(voice_path: str, srt_path: str, slide_paths: list[str], out_video_path: str) -> None:
+def build_kinetic_video(voice_path: str, slide_paths: list[str], out_video_path: str) -> None:
     duration = get_audio_duration(voice_path) + 0.4
     n = max(1, len(slide_paths))
     fade_dur = 0.35
@@ -191,12 +191,10 @@ def build_kinetic_video(voice_path: str, srt_path: str, slide_paths: list[str], 
         voice_path,
     ])
 
-    # Build smooth zoom + crossfade chain across slides
     fc_parts = []
     scaled_labels = []
     for idx in range(n):
         lbl = f"s{idx}"
-        # Subtle motion feel: alternate gentle zoom/pan via scale + crop
         if idx % 2 == 0:
             expr = (
                 f"[{idx}:v]scale=1166:2074,crop=1080:1920:"
@@ -285,48 +283,10 @@ def build_kinetic_video(voice_path: str, srt_path: str, slide_paths: list[str], 
         ]
         subprocess.run(simple_cmd, check=True)
 
-    # Burn subtitles cleanly at bottom
-    if os.path.exists(srt_path) and os.path.getsize(srt_path) > 0:
-        captioned_path = out_video_path.replace(".mp4", "_subbed.mp4")
-        escaped_srt = srt_path.replace("\\", "/").replace(":", "\\:")
-        sub_cmd = [
-            "ffmpeg",
-            "-y",
-            "-i",
-            out_video_path,
-            "-vf",
-            (
-                f"subtitles='{escaped_srt}':force_style="
-                "'FontName=DejaVu Sans,FontSize=20,PrimaryColour=&H00FFFFFF,"
-                "OutlineColour=&H00000000,BorderStyle=3,Outline=2,Shadow=1,"
-                "Alignment=2,MarginV=150'"
-            ),
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "23",
-            "-pix_fmt",
-            "yuv420p",
-            "-c:a",
-            "copy",
-            captioned_path,
-        ]
-        try:
-            subprocess.run(sub_cmd, check=True)
-            os.replace(captioned_path, out_video_path)
-            print("Subtitles burned cleanly into kinetic video.")
-        except Exception as e:
-            print(f"Warning: Could not burn subtitles ({e}). Keeping video.")
-            if os.path.exists(captioned_path):
-                os.remove(captioned_path)
-
 
 def main():
     script_path = os.path.join("output", "daily_script.json")
     voice_path = os.path.join("output", "voiceover.mp3")
-    srt_path = os.path.join("output", "captions.srt")
     video_path = os.path.join("output", "final_short.mp4")
     thumb_path = os.path.join("output", "thumbnail.jpg")
 
@@ -351,8 +311,8 @@ def main():
         make_kinetic_slide(beat, punch, idx, len(beats), topic, sp)
         slide_paths.append(sp)
 
-    print(f"Rendering kinetic Short video across {len(slide_paths)} scenes...")
-    build_kinetic_video(voice_path, srt_path, slide_paths, video_path)
+    print(f"Rendering caption-free kinetic Short video across {len(slide_paths)} scenes...")
+    build_kinetic_video(voice_path, slide_paths, video_path)
 
     print("SUCCESS: Created", video_path, f"({os.path.getsize(video_path)} bytes)")
     print("SUCCESS: Created", thumb_path, f"({os.path.getsize(thumb_path)} bytes)")
