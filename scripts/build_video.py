@@ -3,11 +3,10 @@ import math
 import os
 import re
 import subprocess
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 
 def get_audio_duration(audio_path: str) -> float:
-    # Use ffmpeg itself instead of ffprobe so we never fail if ffprobe is absent
     cmd = ["ffmpeg", "-i", audio_path, "-f", "null", "-"]
     res = subprocess.run(cmd, capture_output=True, text=True)
     combined = (res.stderr or "") + "\n" + (res.stdout or "")
@@ -15,9 +14,9 @@ def get_audio_duration(audio_path: str) -> float:
     if matches:
         hh, mm, ss = matches[-1]
         total = int(hh) * 3600 + int(mm) * 60 + float(ss)
-        if total > 1.0:
+        if total > 2.0:
             return total
-    return 65.0
+    return 60.0
 
 
 def load_font(size: int, bold: bool = False):
@@ -40,86 +39,204 @@ def load_font(size: int, bold: bool = False):
     return ImageFont.load_default()
 
 
-def draw_wrapped_text(draw, text: str, box_x: int, box_y: int, box_w: int, font, fill):
+def split_into_beats(narration: str, num_beats: int = 4) -> list[str]:
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", narration.strip()) if s.strip()]
+    if not sentences:
+        return [narration.strip() or "Trending breakdown"]
+
+    beats = []
+    chunk_size = max(1, math.ceil(len(sentences) / num_beats))
+    for i in range(0, len(sentences), chunk_size):
+        part = " ".join(sentences[i : i + chunk_size]).strip()
+        if part:
+            beats.append(part)
+    return beats[:5]
+
+
+def extract_punch_word(text: str, index: int) -> str:
+    words = re.findall(r"[A-Za-z0-9]{4,}", text)
+    if words:
+        pick = words[min(index, len(words) - 1)]
+        return pick.upper()
+    return "FOCUS"
+
+
+def draw_wrapped(draw, text: str, x: int, y: int, max_w: int, font, fill, max_lines: int = 4) -> int:
     words = text.split()
     lines = []
-    current = ""
-    for word in words:
-        trial = f"{current} {word}".strip()
+    cur = ""
+    for w in words:
+        trial = f"{cur} {w}".strip()
         bbox = draw.textbbox((0, 0), trial, font=font)
-        if (bbox[2] - bbox[0]) <= box_w:
-            current = trial
+        if (bbox[2] - bbox[0]) <= max_w:
+            cur = trial
         else:
-            if current:
-                lines.append(current)
-            current = word
-    if current:
-        lines.append(current)
+            if cur:
+                lines.append(cur)
+            cur = w
+    if cur:
+        lines.append(cur)
 
-    y = box_y
-    for line in lines[:5]:
+    curr_y = y
+    for line in lines[:max_lines]:
         bbox = draw.textbbox((0, 0), line, font=font)
-        line_h = (bbox[3] - bbox[1]) + 14
-        draw.text((box_x, y), line, font=font, fill=fill)
-        y += line_h
-    return y
+        h = (bbox[3] - bbox[1]) + 18
+        draw.text((x, curr_y), line, font=font, fill=fill)
+        curr_y += h
+    return curr_y
 
 
-def build_thumbnail(data: dict, out_path: str) -> None:
-    w, h = 1280, 720
-    img = Image.new("RGB", (w, h), (14, 18, 34))
+def make_kinetic_slide(
+    beat_text: str,
+    punch_word: str,
+    beat_idx: int,
+    total_beats: int,
+    topic: str,
+    out_path: str,
+) -> None:
+    w, h = 1080, 1920
+    img = Image.new("RGB", (w, h), (8, 8, 10))
+
+    # Warm amber/orange glow orb behind center/upper-middle
+    glow = Image.new("RGB", (w, h), (8, 8, 10))
+    gdraw = ImageDraw.Draw(glow)
+    center_y = 690 if beat_idx % 2 == 0 else 780
+    gdraw.ellipse([140, center_y - 260, w - 140, center_y + 260], fill=(120, 42, 0))
+    gdraw.ellipse([260, center_y - 150, w - 260, center_y + 150], fill=(217, 82, 0))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=95))
+    img = Image.blend(img, glow, alpha=0.72)
+
     draw = ImageDraw.Draw(img)
 
-    for x in range(0, w, 16):
-        ratio = x / w
-        r = int(14 + ratio * 28)
-        g = int(18 + ratio * 22)
-        b = int(34 + math.sin(ratio * math.pi) * 45)
-        draw.rectangle([x, 0, x + 16, h], fill=(r, g, b))
+    # Top header pill + beat progress
+    pill_label = f"TRENDNOVA  •  {beat_idx + 1}/{total_beats}"
+    pill_font = load_font(26, bold=True)
+    draw.rounded_rectangle([70, 120, 430, 178], radius=28, fill=(24, 24, 30), outline=(255, 115, 0), width=2)
+    draw.text((98, 133), pill_label, font=pill_font, fill=(255, 155, 50))
 
-    draw.rectangle([60, 60, 340, 112], fill=(239, 68, 68))
-    badge_font = load_font(28, bold=True)
-    draw.text((82, 70), "TRENDNOVA", font=badge_font, fill=(255, 255, 255))
+    # Topic tag line
+    if topic:
+        topic_font = load_font(28, bold=False)
+        draw_wrapped(draw, topic, 70, 215, w - 140, topic_font, (165, 172, 185), max_lines=2)
 
-    hook_text = (data.get("thumbnail_text") or data.get("selected_topic") or "TRENDING NOW").upper()
-    hook_font = load_font(78, bold=True)
-    next_y = draw_wrapped_text(draw, hook_text, 60, 165, w - 120, hook_font, (255, 255, 255))
+    # Big kinetic punch word
+    punch_font = load_font(104, bold=True)
+    draw.text((70, 355), punch_word, font=punch_font, fill=(255, 122, 0))
 
-    topic_text = data.get("selected_topic", "")
-    if topic_text:
-        sub_font = load_font(34, bold=False)
-        draw_wrapped_text(draw, topic_text, 60, max(next_y + 30, 470), w - 120, sub_font, (203, 213, 225))
+    # Accent underline bar
+    draw.rounded_rectangle([70, 485, 340, 497], radius=6, fill=(255, 122, 0))
+
+    # Main beat card
+    card_top = 540
+    card_bottom = 1360
+    draw.rounded_rectangle(
+        [65, card_top, w - 65, card_bottom],
+        radius=36,
+        fill=(18, 18, 24),
+        outline=(55, 55, 68),
+        width=2,
+    )
+
+    body_font = load_font(44, bold=True)
+    draw_wrapped(draw, beat_text, 105, card_top + 60, w - 210, body_font, (248, 250, 252), max_lines=7)
 
     img.save(out_path, "JPEG", quality=92)
 
 
-def build_short_video(voice_path: str, srt_path: str, out_video_path: str) -> None:
-    duration = get_audio_duration(voice_path) + 0.5
-    dur_str = f"{duration:.2f}"
+def build_thumbnail(data: dict, out_path: str) -> None:
+    w, h = 1280, 720
+    img = Image.new("RGB", (w, h), (8, 8, 10))
+    glow = Image.new("RGB", (w, h), (8, 8, 10))
+    gdraw = ImageDraw.Draw(glow)
+    gdraw.ellipse([520, 80, 1220, 640], fill=(185, 68, 0))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=80))
+    img = Image.blend(img, glow, alpha=0.75)
 
-    base_cmd = [
-        "ffmpeg",
-        "-y",
+    draw = ImageDraw.Draw(img)
+    draw.rounded_rectangle([60, 58, 300, 110], radius=24, fill=(255, 106, 0))
+    badge_font = load_font(28, bold=True)
+    draw.text((86, 69), "TRENDNOVA", font=badge_font, fill=(10, 10, 12))
+
+    hook_text = (data.get("thumbnail_text") or data.get("selected_topic") or "TRENDING NOW").upper()
+    hook_font = load_font(76, bold=True)
+    next_y = draw_wrapped(draw, hook_text, 60, 165, w - 120, hook_font, (255, 255, 255), max_lines=3)
+
+    topic_text = data.get("selected_topic", "")
+    if topic_text:
+        sub_font = load_font(32, bold=False)
+        draw_wrapped(draw, topic_text, 60, max(next_y + 24, 480), w - 120, sub_font, (226, 232, 240), max_lines=2)
+
+    img.save(out_path, "JPEG", quality=92)
+
+
+def build_kinetic_video(voice_path: str, srt_path: str, slide_paths: list[str], out_video_path: str) -> None:
+    duration = get_audio_duration(voice_path) + 0.4
+    n = max(1, len(slide_paths))
+    fade_dur = 0.35
+    per_slide = max(2.5, (duration + fade_dur * max(0, n - 1)) / n)
+
+    inputs = []
+    for sp in slide_paths:
+        inputs.extend(["-loop", "1", "-t", f"{per_slide:.2f}", "-i", sp])
+
+    bgm_idx = len(slide_paths)
+    voice_idx = len(slide_paths) + 1
+
+    inputs.extend([
         "-f",
         "lavfi",
         "-i",
-        f"color=c=#0f172a:s=1080x1920:d={dur_str}:r=30",
-        "-f",
-        "lavfi",
-        "-i",
-        f"sine=frequency=110:beep_factor=1:sample_rate=44100:duration={dur_str}",
+        f"sine=frequency=110:beep_factor=1:sample_rate=44100:duration={duration:.2f}",
         "-i",
         voice_path,
+    ])
+
+    # Build smooth zoom + crossfade chain across slides
+    fc_parts = []
+    scaled_labels = []
+    for idx in range(n):
+        lbl = f"s{idx}"
+        # Subtle motion feel: alternate gentle zoom/pan via scale + crop
+        if idx % 2 == 0:
+            expr = (
+                f"[{idx}:v]scale=1166:2074,crop=1080:1920:"
+                f"'(iw-ow)*(0.5+0.25*sin(t*0.8))':'(ih-oh)*(0.5+0.25*cos(t*0.8))',"
+                f"setsar=1,format=yuv420p[{lbl}]"
+            )
+        else:
+            expr = (
+                f"[{idx}:v]scale=1144:2034,crop=1080:1920:"
+                f"'(iw-ow)*(0.5-0.25*sin(t*0.8))':'(ih-oh)*(0.5-0.25*cos(t*0.8))',"
+                f"setsar=1,format=yuv420p[{lbl}]"
+            )
+        fc_parts.append(expr)
+        scaled_labels.append(lbl)
+
+    if n == 1:
+        fc_parts.append(f"[{scaled_labels[0]}]copy[vout]")
+    else:
+        curr_label = scaled_labels[0]
+        for idx in range(1, n):
+            nxt_label = scaled_labels[idx]
+            offset = max(0.2, idx * per_slide - idx * fade_dur)
+            out_lbl = "vout" if idx == n - 1 else f"xf{idx}"
+            fc_parts.append(
+                f"[{curr_label}][{nxt_label}]xfade=transition=fade:duration={fade_dur:.2f}:offset={offset:.2f}[{out_lbl}]"
+            )
+            curr_label = out_lbl
+
+    fc_parts.append(f"[{bgm_idx}:a]lowpass=f=220,volume=0.03[bgm]")
+    fc_parts.append(f"[{voice_idx}:a]volume=1.15[voice]")
+    fc_parts.append("[bgm][voice]amix=inputs=2:duration=shortest:dropout_transition=2[aout]")
+
+    cmd = [
+        "ffmpeg",
+        "-y",
+        *inputs,
         "-filter_complex",
-        (
-            "[0:v]drawbox=x=0:y=260:w=1080:h=8:color=#ef4444@0.85:t=fill,"
-            "drawbox=x=0:y=1640:w=1080:h=8:color=#38bdf8@0.75:t=fill[bg];"
-            "[1:a]lowpass=f=240,volume=0.035[bgm];"
-            "[2:a]volume=1.15[voice];"
-            "[bgm][voice]amix=inputs=2:duration=shortest:dropout_transition=2[aout]"
-        ),
+        ";".join(fc_parts),
         "-map",
-        "[bg]",
+        "[vout]",
         "-map",
         "[aout]",
         "-c:v",
@@ -127,7 +244,7 @@ def build_short_video(voice_path: str, srt_path: str, out_video_path: str) -> No
         "-preset",
         "veryfast",
         "-crf",
-        "24",
+        "23",
         "-pix_fmt",
         "yuv420p",
         "-c:a",
@@ -137,8 +254,38 @@ def build_short_video(voice_path: str, srt_path: str, out_video_path: str) -> No
         "-shortest",
         out_video_path,
     ]
-    subprocess.run(base_cmd, check=True)
 
+    try:
+        subprocess.run(cmd, check=True)
+    except Exception as e:
+        print(f"Warning: xfade/motion pass fallback ({e}), rendering simple slide sequence...")
+        simple_cmd = [
+            "ffmpeg",
+            "-y",
+            "-loop",
+            "1",
+            "-i",
+            slide_paths[0],
+            "-i",
+            voice_path,
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "24",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-shortest",
+            out_video_path,
+        ]
+        subprocess.run(simple_cmd, check=True)
+
+    # Burn subtitles cleanly at bottom
     if os.path.exists(srt_path) and os.path.getsize(srt_path) > 0:
         captioned_path = out_video_path.replace(".mp4", "_subbed.mp4")
         escaped_srt = srt_path.replace("\\", "/").replace(":", "\\:")
@@ -152,14 +299,14 @@ def build_short_video(voice_path: str, srt_path: str, out_video_path: str) -> No
                 f"subtitles='{escaped_srt}':force_style="
                 "'FontName=DejaVu Sans,FontSize=20,PrimaryColour=&H00FFFFFF,"
                 "OutlineColour=&H00000000,BorderStyle=3,Outline=2,Shadow=1,"
-                "Alignment=2,MarginV=160'"
+                "Alignment=2,MarginV=150'"
             ),
             "-c:v",
             "libx264",
             "-preset",
             "veryfast",
             "-crf",
-            "24",
+            "23",
             "-pix_fmt",
             "yuv420p",
             "-c:a",
@@ -169,9 +316,9 @@ def build_short_video(voice_path: str, srt_path: str, out_video_path: str) -> No
         try:
             subprocess.run(sub_cmd, check=True)
             os.replace(captioned_path, out_video_path)
-            print("Subtitles burned cleanly into video.")
+            print("Subtitles burned cleanly into kinetic video.")
         except Exception as e:
-            print(f"Warning: Could not burn subtitles ({e}). Keeping clean video.")
+            print(f"Warning: Could not burn subtitles ({e}). Keeping video.")
             if os.path.exists(captioned_path):
                 os.remove(captioned_path)
 
@@ -191,11 +338,21 @@ def main():
         data = json.load(f)
 
     os.makedirs("output", exist_ok=True)
-    print("Building thumbnail...")
     build_thumbnail(data, thumb_path)
 
-    print("Rendering 9:16 vertical Short video with FFmpeg...")
-    build_short_video(voice_path, srt_path, video_path)
+    narration = data.get("narration_script", "")
+    topic = data.get("selected_topic", "")
+    beats = split_into_beats(narration, num_beats=4)
+
+    slide_paths = []
+    for idx, beat in enumerate(beats):
+        sp = os.path.join("output", f"slide_{idx + 1}.jpg")
+        punch = extract_punch_word(beat, idx)
+        make_kinetic_slide(beat, punch, idx, len(beats), topic, sp)
+        slide_paths.append(sp)
+
+    print(f"Rendering kinetic Short video across {len(slide_paths)} scenes...")
+    build_kinetic_video(voice_path, srt_path, slide_paths, video_path)
 
     print("SUCCESS: Created", video_path, f"({os.path.getsize(video_path)} bytes)")
     print("SUCCESS: Created", thumb_path, f"({os.path.getsize(thumb_path)} bytes)")
