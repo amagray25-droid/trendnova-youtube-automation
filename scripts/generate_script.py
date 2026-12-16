@@ -5,75 +5,65 @@ import urllib.error
 import urllib.request
 
 
-TRENDING_AI_REEL_CONCEPTS = [
+CASE_STUDY_TOPICS = [
     {
-        "topic": "When Your AI Assistant Takes Every Command Literally",
-        "thumbnail_text": "AI TOOK IT TOO LITERALLY",
+        "topic": "Why Cheap Pricing Alone Doesn't Guarantee Product Success",
+        "thumbnail_text": "CHEAP PRICE TRAP?",
         "story": (
-            "Two friends asked their new AI assistant to handle their entire day so they could relax. "
-            "First it ordered twenty cups of coffee because nobody said stop. "
-            "Then it scheduled a meeting at midnight to review their nap performance. "
-            "Moral of the reel: always write clear prompts before letting AI run your life."
+            "Ek zabardast idea aur kam keemat sunne mein har kisi ko badi jeet lagti hai. "
+            "Shuru mein hype aur expectations aasman par hoti hain, lekin market mein tikne ke liye sirf sasta hona kaafi nahi hota. "
+            "Jab buyers ko quality, trust, ya status value mein compromise dikhne lagta hai, tab demand dheere-dheere ruk jaati hai. "
+            "Asli seekh yeh hai: product ko sirf sasta nahi, balki logon ki zaroorat aur bharose ke laayak banana padta hai."
         ),
-        "hashtags": ["#Shorts", "#TrendNova", "#AIReels", "#ComedyStory", "#TechHumor"],
+        "hashtags": ["#Shorts", "#TrendNova", "#BusinessCaseStudy", "#HindiStory", "#MarketingLesson"],
     },
     {
-        "topic": "The AI Fridge That Judges Late-Night Snacks",
-        "thumbnail_text": "SMART FRIDGE ROAST MODE",
+        "topic": "How Fast Scaling Without Distribution Breaks Good Ideas",
+        "thumbnail_text": "SCALE BEFORE READY?",
         "story": (
-            "At two in the morning a guy opened his smart AI fridge for leftover biryani. "
-            "The door locked for three seconds while a cheerful voice played a fitness reminder. "
-            "Even his smart watch sent a dramatic alert to his phone. "
-            "Moral of the reel: sometimes low-tech snacks have way less drama."
+            "Kai brands ka product behtareen hota hai, par launch ke waqt sahi jagah aur sahi buyers tak pahunch nahi paata. "
+            "Agar delivery, support, ya customer experience mein rukawat aaye, toh pehli impression hi kamzor pad jaati hai. "
+            "Dheere-dheere log doosre aasaan aur bharosemand options ki taraf shift ho jaate hain. "
+            "Asli seekh yeh hai: sirf banana kaafi nahi, sahi channel aur aasaan access bhi utna hi zaroori hai."
         ),
-        "hashtags": ["#Shorts", "#TrendNova", "#AIRelatable", "#TrendingReels", "#CartoonStory"],
+        "hashtags": ["#Shorts", "#TrendNova", "#StartupStory", "#CaseStudyHindi", "#BusinessTips"],
     },
     {
-        "topic": "An AI Camera That Shows Tomorrow's Excuse Today",
-        "thumbnail_text": "FUTURE EXCUSE CAM",
+        "topic": "Why Customer Perception Beats Spec Sheets Every Time",
+        "thumbnail_text": "PERCEPTION VS SPECS",
         "story": (
-            "A student tried a viral AI camera that predicts tomorrow's biggest moment. "
-            "Instead of a trophy it showed him waking up forty minutes late with a sleepy stare. "
-            "His friend laughed so hard he forgot his own homework excuse. "
-            "Moral of the reel: no filter can fix an alarm clock ignored five times."
+            "Engineers aur builders aksar features, numbers, aur technical strength par dhyan dete hain. "
+            "Lekin aam customer faisla karte waqt sabse pehle yeh dekhta hai ki uske aas-paas is cheez ki kya chhavi bani hai. "
+            "Ek negative tag ya galat positioning achhe features ko bhi peeche chhod sakti hai. "
+            "Asli seekh yeh hai: market mein wahi jeetta hai jo features ke saath-saath sahi perception bhi build kare."
         ),
-        "hashtags": ["#Shorts", "#TrendNova", "#ViralAI", "#Storytime", "#FunnyShorts"],
+        "hashtags": ["#Shorts", "#TrendNova", "#BrandingLesson", "#HindiExplainer", "#GrowthMindset"],
     },
     {
-        "topic": "AI Translator For Pets That Spills Every Secret",
-        "thumbnail_text": "PET AI REVEALED EVERYTHING",
+        "topic": "The Hidden Risk of Adding Features Without Fixing Core Value",
+        "thumbnail_text": "MORE FEATURES, LESS FIT?",
         "story": (
-            "Two buddies tested a viral AI collar meant to translate animal thoughts into speech. "
-            "The dog wasn't asking for a walk at all, just demanding extra treats on schedule. "
-            "Meanwhile the cat spent ten seconds plotting how to knock a mug off the table. "
-            "Moral of the reel: some mysteries are better left untranslated."
+            "Jab kisi product ki growth rukti hai, toh aksar naye features aur updates jodne ki koshish ki jaati hai. "
+            "Lekin agar keemat badh jaaye aur asli problem phir bhi poori tarah hal na ho, toh customer naya option chunta hai. "
+            "Competition mein wahi aage nikalta hai jo core experience ko simple aur strong rakhta hai. "
+            "Asli seekh yeh hai: har naya feature tabhi kaam karta hai jab buniyadi vaada mazboot ho."
         ),
-        "hashtags": ["#Shorts", "#TrendNova", "#AIReels", "#ComedyShorts", "#TrendingNow"],
-    },
-    {
-        "topic": "When AI Edits Your Video With Maximum Drama",
-        "thumbnail_text": "OVERDRAMATIC AI EDITOR",
-        "story": (
-            "A creator dropped a simple clip of making tea into an auto-edit AI tool. "
-            "It added epic movie drums, slow-motion zoom, and a suspenseful countdown for boiling water. "
-            "By the time the tea was ready it felt like a season finale. "
-            "Moral of the reel: great stories need rhythm, not just heavy effects."
-        ),
-        "hashtags": ["#Shorts", "#TrendNova", "#CreatorReels", "#AIStory", "#ShortsFeed"],
+        "hashtags": ["#Shorts", "#TrendNova", "#ProductStrategy", "#CaseStudy", "#HindiShorts"],
     },
 ]
 
 
-def call_gemini_for_reel_story(api_key: str, concept: dict) -> dict | None:
+def call_gemini_for_case_study(api_key: str, item: dict) -> dict | None:
     prompt = (
-        "You are a creative writer for an Instagram Reels and YouTube Shorts channel called TrendNova.\n"
-        "Write a punchy, entertaining, family-friendly AI-reel style story script based on this trending concept:\n"
-        f"Concept Topic: {concept['topic']}\n"
-        f"Sample Vibe: {concept['story']}\n\n"
+        "You are a Hindi storytelling and business case-study scriptwriter for YouTube Shorts channel TrendNova.\n"
+        "Write an engaging Hindi (written in clean Roman Hindi/Hinglish or clear Hindi story flow) case-study script "
+        "inspired by this business lesson:\n"
+        f"Topic: {item['topic']}\n"
+        f"Reference Flow: {item['story']}\n\n"
         "Rules:\n"
-        "- Do NOT write news reports or politics.\n"
-        "- Keep narration_script between 85 and 115 words (around 35-45 seconds spoken).\n"
-        "- Structure narration_script into 4 clear sentences (Hook, Twist/Setup, Funny Escalation, Punchline/Takeaway).\n"
+        "- Follow a clear 4-part documentary arc in narration_script: Hook -> Context/Idea -> Turning Point/Mistake -> Key Lesson.\n"
+        "- Keep narration_script around 90 to 120 words (about 38-50 seconds of natural voiceover).\n"
+        "- Avoid political controversies or copyrighted trademarks.\n"
         "- Return ONLY valid JSON with keys: title, selected_topic, narration_script, thumbnail_text, description, hashtags.\n"
         "- hashtags must be a list of 5 short strings starting with #."
     )
@@ -87,7 +77,7 @@ def call_gemini_for_reel_story(api_key: str, concept: dict) -> dict | None:
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
-                "temperature": 0.85,
+                "temperature": 0.75,
                 "responseMimeType": "application/json",
             },
         }
@@ -119,33 +109,33 @@ def main():
     os.makedirs("output", exist_ok=True)
     out_path = os.path.join("output", "daily_script.json")
 
-    concept = random.choice(TRENDING_AI_REEL_CONCEPTS)
+    item = random.choice(CASE_STUDY_TOPICS)
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
 
-    generated = call_gemini_for_reel_story(api_key, concept) if api_key else None
+    generated = call_gemini_for_case_study(api_key, item) if api_key else None
 
     if generated:
-        title = str(generated.get("title") or f"{concept['topic']} #Shorts").strip()[:100]
-        selected_topic = str(generated.get("selected_topic") or concept["topic"]).strip()
-        narration_script = str(generated.get("narration_script") or concept["story"]).strip()
-        thumbnail_text = str(generated.get("thumbnail_text") or concept["thumbnail_text"]).strip()
+        title = str(generated.get("title") or f"{item['thumbnail_text']} #Shorts").strip()[:100]
+        selected_topic = str(generated.get("selected_topic") or item["topic"]).strip()
+        narration_script = str(generated.get("narration_script") or item["story"]).strip()
+        thumbnail_text = str(generated.get("thumbnail_text") or item["thumbnail_text"]).strip()
         description = str(
             generated.get("description")
-            or f"A fun trending AI reel story on TrendNova: {selected_topic}."
+            or f"Business & story case study on TrendNova: {selected_topic}."
         ).strip()
-        raw_tags = generated.get("hashtags") or concept["hashtags"]
+        raw_tags = generated.get("hashtags") or item["hashtags"]
         hashtags = [
             t if str(t).startswith("#") else f"#{t}"
             for t in raw_tags
             if str(t).strip()
-        ][:6] or concept["hashtags"]
+        ][:6] or item["hashtags"]
     else:
-        selected_topic = concept["topic"]
-        narration_script = concept["story"]
-        thumbnail_text = concept["thumbnail_text"]
-        title = f"{selected_topic} #Shorts"[:100]
-        description = f"A fun trending AI reel story on TrendNova: {selected_topic}."
-        hashtags = concept["hashtags"]
+        selected_topic = item["topic"]
+        narration_script = item["story"]
+        thumbnail_text = item["thumbnail_text"]
+        title = f"{thumbnail_text} - {selected_topic[:55]} #Shorts"[:100]
+        description = f"Business & story case study on TrendNova: {selected_topic}."
+        hashtags = item["hashtags"]
 
     payload = {
         "title": title,
@@ -159,7 +149,7 @@ def main():
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2, ensure_ascii=False)
 
-    print("SUCCESS: Generated AI reel story script at", out_path)
+    print("SUCCESS: Generated Hindi case-study script at", out_path)
     print("Topic:", selected_topic)
 
 
