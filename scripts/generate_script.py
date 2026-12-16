@@ -1,195 +1,166 @@
 import json
 import os
-import re
-import time
+import random
+import urllib.error
 import urllib.request
-import xml.etree.ElementTree as ET
 
 
-def fetch_rss_headlines(url: str, limit: int = 8) -> list[str]:
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": "Mozilla/5.0 TrendNovaBot/1.0"},
+TRENDING_AI_REEL_CONCEPTS = [
+    {
+        "topic": "When Your AI Assistant Takes Every Command Literally",
+        "thumbnail_text": "AI TOOK IT TOO LITERALLY",
+        "story": (
+            "Two friends asked their new AI assistant to handle their entire day so they could relax. "
+            "First it ordered twenty cups of coffee because nobody said stop. "
+            "Then it scheduled a meeting at midnight to review their nap performance. "
+            "Moral of the reel: always write clear prompts before letting AI run your life."
+        ),
+        "hashtags": ["#Shorts", "#TrendNova", "#AIReels", "#ComedyStory", "#TechHumor"],
+    },
+    {
+        "topic": "The AI Fridge That Judges Late-Night Snacks",
+        "thumbnail_text": "SMART FRIDGE ROAST MODE",
+        "story": (
+            "At two in the morning a guy opened his smart AI fridge for leftover biryani. "
+            "The door locked for three seconds while a cheerful voice played a fitness reminder. "
+            "Even his smart watch sent a dramatic alert to his phone. "
+            "Moral of the reel: sometimes low-tech snacks have way less drama."
+        ),
+        "hashtags": ["#Shorts", "#TrendNova", "#AIRelatable", "#TrendingReels", "#CartoonStory"],
+    },
+    {
+        "topic": "An AI Camera That Shows Tomorrow's Excuse Today",
+        "thumbnail_text": "FUTURE EXCUSE CAM",
+        "story": (
+            "A student tried a viral AI camera that predicts tomorrow's biggest moment. "
+            "Instead of a trophy it showed him waking up forty minutes late with a sleepy stare. "
+            "His friend laughed so hard he forgot his own homework excuse. "
+            "Moral of the reel: no filter can fix an alarm clock ignored five times."
+        ),
+        "hashtags": ["#Shorts", "#TrendNova", "#ViralAI", "#Storytime", "#FunnyShorts"],
+    },
+    {
+        "topic": "AI Translator For Pets That Spills Every Secret",
+        "thumbnail_text": "PET AI REVEALED EVERYTHING",
+        "story": (
+            "Two buddies tested a viral AI collar meant to translate animal thoughts into speech. "
+            "The dog wasn't asking for a walk at all, just demanding extra treats on schedule. "
+            "Meanwhile the cat spent ten seconds plotting how to knock a mug off the table. "
+            "Moral of the reel: some mysteries are better left untranslated."
+        ),
+        "hashtags": ["#Shorts", "#TrendNova", "#AIReels", "#ComedyShorts", "#TrendingNow"],
+    },
+    {
+        "topic": "When AI Edits Your Video With Maximum Drama",
+        "thumbnail_text": "OVERDRAMATIC AI EDITOR",
+        "story": (
+            "A creator dropped a simple clip of making tea into an auto-edit AI tool. "
+            "It added epic movie drums, slow-motion zoom, and a suspenseful countdown for boiling water. "
+            "By the time the tea was ready it felt like a season finale. "
+            "Moral of the reel: great stories need rhythm, not just heavy effects."
+        ),
+        "hashtags": ["#Shorts", "#TrendNova", "#CreatorReels", "#AIStory", "#ShortsFeed"],
+    },
+]
+
+
+def call_gemini_for_reel_story(api_key: str, concept: dict) -> dict | None:
+    prompt = (
+        "You are a creative writer for an Instagram Reels and YouTube Shorts channel called TrendNova.\n"
+        "Write a punchy, entertaining, family-friendly AI-reel style story script based on this trending concept:\n"
+        f"Concept Topic: {concept['topic']}\n"
+        f"Sample Vibe: {concept['story']}\n\n"
+        "Rules:\n"
+        "- Do NOT write news reports or politics.\n"
+        "- Keep narration_script between 85 and 115 words (around 35-45 seconds spoken).\n"
+        "- Structure narration_script into 4 clear sentences (Hook, Twist/Setup, Funny Escalation, Punchline/Takeaway).\n"
+        "- Return ONLY valid JSON with keys: title, selected_topic, narration_script, thumbnail_text, description, hashtags.\n"
+        "- hashtags must be a list of 5 short strings starting with #."
     )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        xml_data = resp.read()
 
-    root = ET.fromstring(xml_data)
-    headlines = []
-    for item in root.findall(".//item"):
-        title_el = item.find("title")
-        if title_el is not None and title_el.text:
-            clean_title = re.sub(r"\s*-\s*[^-]+$", "", title_el.text.strip())
-            if clean_title and clean_title not in headlines:
-                headlines.append(clean_title)
-        if len(headlines) >= limit:
-            break
-    return headlines
-
-
-def get_trending_topics() -> dict:
-    india_url = "https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en"
-    world_url = "https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en"
-
-    india_topics = []
-    world_topics = []
-
-    try:
-        india_topics = fetch_rss_headlines(india_url, limit=8)
-    except Exception as e:
-        print(f"Warning: Could not fetch India trends: {e}")
-
-    try:
-        world_topics = fetch_rss_headlines(world_url, limit=8)
-    except Exception as e:
-        print(f"Warning: Could not fetch World trends: {e}")
-
-    if not india_topics and not world_topics:
-        raise RuntimeError("No trending topics could be fetched from RSS feeds.")
-
-    return {
-        "india_trends": india_topics,
-        "world_trends": world_topics,
-    }
-
-
-def list_candidate_models(api_key: str) -> list[str]:
-    fallback_models = [
-        "gemini-3.8-flash",
-        "gemini-3.5-flash-lite",
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-    ]
-    url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
-    discovered = []
-
-    try:
-        req = urllib.request.Request(url, method="GET")
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-
-        for m in data.get("models", []):
-            methods = m.get("supportedGenerationMethods", [])
-            if "generateContent" in methods:
-                name = m.get("name", "")
-                short_name = name.replace("models/", "", 1)
-                if short_name:
-                    discovered.append(short_name)
-
-        # Prefer flash / lite models first
-        flash_models = [
-            n for n in discovered if "flash" in n.lower() and "image" not in n.lower() and "tts" not in n.lower()
-        ]
-        other_models = [
-            n for n in discovered if n not in flash_models and "image" not in n.lower() and "tts" not in n.lower()
-        ]
-        ordered = flash_models + other_models
-        if ordered:
-            print("Discovered Gemini models:", ordered[:6])
-            return ordered[:6]
-    except Exception as e:
-        print(f"Warning: Could not list models dynamically: {e}")
-
-    return fallback_models
-
-
-def call_gemini_generate(api_key: str, prompt: str) -> str:
-    models = list_candidate_models(api_key)
-    last_error = None
-
-    for model in models:
+    models_to_try = ["gemini-2.5-flash", "gemini-2.0-flash"]
+    for model in models_to_try:
         url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{model}:generateContent?key={api_key}"
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            f"?key={api_key}"
         )
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
-                "temperature": 0.7,
+                "temperature": 0.85,
                 "responseMimeType": "application/json",
             },
         }
-        data = json.dumps(payload).encode("utf-8")
-
-        for attempt in range(2):
-            try:
-                req = urllib.request.Request(
-                    url,
-                    data=data,
-                    headers={"Content-Type": "application/json"},
-                    method="POST",
-                )
-                with urllib.request.urlopen(req, timeout=45) as resp:
-                    result = json.loads(resp.read().decode("utf-8"))
-
-                candidates = result.get("candidates", [])
-                if candidates:
-                    parts = candidates[0].get("content", {}).get("parts", [])
-                    if parts and "text" in parts[0]:
-                        print(f"Successfully generated content using model: {model}")
-                        return parts[0]["text"]
-                raise ValueError(f"Empty response from {model}")
-            except Exception as e:
-                last_error = e
-                print(f"Attempt {attempt + 1} failed on {model}: {e}")
-                if "404" in str(e):
-                    break
-                time.sleep(2 ** attempt)
-
-    raise RuntimeError(f"All Gemini attempts failed. Last error: {last_error}")
-
-
-def build_prompt(trends: dict) -> str:
-    return f"""
-You are a viral content researcher and scriptwriter for a YouTube channel named "TrendNova".
-Below are today's trending topics from India and Worldwide:
-
-INDIA TRENDS:
-{json.dumps(trends["india_trends"], indent=2)}
-
-WORLD TRENDS:
-{json.dumps(trends["world_trends"], indent=2)}
-
-Task:
-1. Pick ONE topic that has high curiosity and viral potential for a general audience.
-2. Write an engaging, original, easy-to-understand 60-second YouTube Short narration script (~120 to 145 spoken words) in clear, natural English. Avoid copyrighted quotes or sensational misinformation.
-3. Provide visual search keywords (3 to 5 short stock-video search phrases) that match the script.
-4. Provide a catchy YouTube Shorts title (under 80 characters, including #Shorts), a concise description, 5 relevant hashtags, and a short thumbnail text idea (2-4 words).
-
-Return STRICTLY valid JSON matching this exact schema:
-{{
-  "selected_topic": "string",
-  "region": "India or World",
-  "title": "string",
-  "thumbnail_text": "string",
-  "narration_script": "string",
-  "visual_keywords": ["string", "string", "string"],
-  "description": "string",
-  "hashtags": ["#Shorts", "#TrendNova", "#Trending", "#News", "#Facts"]
-}}
-""".strip()
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                raw = json.loads(resp.read().decode("utf-8"))
+            candidates = raw.get("candidates") or []
+            if not candidates:
+                continue
+            parts = ((candidates[0].get("content") or {}).get("parts")) or []
+            text_out = "".join(p.get("text", "") for p in parts).strip()
+            if not text_out:
+                continue
+            parsed = json.loads(text_out)
+            if isinstance(parsed, dict) and parsed.get("narration_script"):
+                return parsed
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError, json.JSONDecodeError):
+            continue
+    return None
 
 
 def main():
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not api_key:
-        raise RuntimeError("GEMINI_API_KEY environment variable is missing.")
-
-    trends = get_trending_topics()
-    prompt = build_prompt(trends)
-    raw_output = call_gemini_generate(api_key, prompt)
-
-    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_output.strip(), flags=re.MULTILINE)
-    parsed = json.loads(cleaned)
-
     os.makedirs("output", exist_ok=True)
-    output_path = os.path.join("output", "daily_script.json")
-    with open(output_path, "w", encoding="utf-8") as f:
-        json.dump(parsed, f, indent=2, ensure_ascii=False)
+    out_path = os.path.join("output", "daily_script.json")
 
-    print("SUCCESS: Generated", output_path)
-    print("Selected Topic:", parsed.get("selected_topic"))
-    print("Title:", parsed.get("title"))
+    concept = random.choice(TRENDING_AI_REEL_CONCEPTS)
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+
+    generated = call_gemini_for_reel_story(api_key, concept) if api_key else None
+
+    if generated:
+        title = str(generated.get("title") or f"{concept['topic']} #Shorts").strip()[:100]
+        selected_topic = str(generated.get("selected_topic") or concept["topic"]).strip()
+        narration_script = str(generated.get("narration_script") or concept["story"]).strip()
+        thumbnail_text = str(generated.get("thumbnail_text") or concept["thumbnail_text"]).strip()
+        description = str(
+            generated.get("description")
+            or f"A fun trending AI reel story on TrendNova: {selected_topic}."
+        ).strip()
+        raw_tags = generated.get("hashtags") or concept["hashtags"]
+        hashtags = [
+            t if str(t).startswith("#") else f"#{t}"
+            for t in raw_tags
+            if str(t).strip()
+        ][:6] or concept["hashtags"]
+    else:
+        selected_topic = concept["topic"]
+        narration_script = concept["story"]
+        thumbnail_text = concept["thumbnail_text"]
+        title = f"{selected_topic} #Shorts"[:100]
+        description = f"A fun trending AI reel story on TrendNova: {selected_topic}."
+        hashtags = concept["hashtags"]
+
+    payload = {
+        "title": title,
+        "selected_topic": selected_topic,
+        "narration_script": narration_script,
+        "thumbnail_text": thumbnail_text,
+        "description": description,
+        "hashtags": hashtags,
+    }
+
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2, ensure_ascii=False)
+
+    print("SUCCESS: Generated AI reel story script at", out_path)
+    print("Topic:", selected_topic)
 
 
 if __name__ == "__main__":
