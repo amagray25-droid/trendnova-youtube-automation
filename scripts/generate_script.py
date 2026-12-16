@@ -53,8 +53,48 @@ def get_trending_topics() -> dict:
     }
 
 
+def list_candidate_models(api_key: str) -> list[str]:
+    fallback_models = [
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+    ]
+    url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
+    discovered = []
+
+    try:
+        req = urllib.request.Request(url, method="GET")
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+
+        for m in data.get("models", []):
+            methods = m.get("supportedGenerationMethods", [])
+            if "generateContent" in methods:
+                name = m.get("name", "")
+                short_name = name.replace("models/", "", 1)
+                if short_name:
+                    discovered.append(short_name)
+
+        # Prefer flash / lite models first
+        flash_models = [
+            n for n in discovered if "flash" in n.lower() and "image" not in n.lower() and "tts" not in n.lower()
+        ]
+        other_models = [
+            n for n in discovered if n not in flash_models and "image" not in n.lower() and "tts" not in n.lower()
+        ]
+        ordered = flash_models + other_models
+        if ordered:
+            print("Discovered Gemini models:", ordered[:6])
+            return ordered[:6]
+    except Exception as e:
+        print(f"Warning: Could not list models dynamically: {e}")
+
+    return fallback_models
+
+
 def call_gemini_generate(api_key: str, prompt: str) -> str:
-    models = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+    models = list_candidate_models(api_key)
     last_error = None
 
     for model in models:
@@ -71,7 +111,7 @@ def call_gemini_generate(api_key: str, prompt: str) -> str:
         }
         data = json.dumps(payload).encode("utf-8")
 
-        for attempt in range(3):
+        for attempt in range(2):
             try:
                 req = urllib.request.Request(
                     url,
@@ -86,13 +126,15 @@ def call_gemini_generate(api_key: str, prompt: str) -> str:
                 if candidates:
                     parts = candidates[0].get("content", {}).get("parts", [])
                     if parts and "text" in parts[0]:
+                        print(f"Successfully generated content using model: {model}")
                         return parts[0]["text"]
                 raise ValueError(f"Empty response from {model}")
             except Exception as e:
                 last_error = e
-                wait_sec = 2 ** attempt
-                print(f"Attempt {attempt + 1} failed on {model}: {e}. Retrying in {wait_sec}s...")
-                time.sleep(wait_sec)
+                print(f"Attempt {attempt + 1} failed on {model}: {e}")
+                if "404" in str(e):
+                    break
+                time.sleep(2 ** attempt)
 
     raise RuntimeError(f"All Gemini attempts failed. Last error: {last_error}")
 
