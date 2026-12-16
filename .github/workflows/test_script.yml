@@ -1,10 +1,10 @@
-name: TrendNova Script & Voice Test
+name: TrendNova Pipeline Test
 
 on:
   workflow_dispatch:
 
 jobs:
-  generate-script-and-voice:
+  build-short-mvp:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -14,6 +14,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - name: Verify FFmpeg and FFprobe
+        run: ffmpeg -version | head -n 1
 
       - name: Install Python dependencies
         run: pip install -r requirements.txt
@@ -26,11 +29,16 @@ jobs:
       - name: Run voiceover and captions generator
         run: python3 scripts/generate_voice.py
 
-      - name: Upload script, audio, and captions
+      - name: Run video and thumbnail builder
+        run: python3 scripts/build_video.py
+
+      - name: Upload generated Short and assets
         uses: actions/upload-artifact@v4
         with:
-          name: trendnova-stage4-assets
+          name: trendnova-stage5-short
           path: |
             output/daily_script.json
             output/voiceover.mp3
             output/captions.srt
+            output/final_short.mp4
+            output/thumbnail.jpg
