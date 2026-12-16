@@ -1,0 +1,16 @@
+name: TrendNova Pipeline Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check-environment:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Python and FFmpeg
+        run: |
+          python3 --version
+          ffmpeg -version | head -n 1
