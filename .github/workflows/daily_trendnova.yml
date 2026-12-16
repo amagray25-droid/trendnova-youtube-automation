@@ -1,4 +1,54 @@
+name: TrendNova Daily Automation
+
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+jobs:
+  run-daily-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Generate trending topic and script
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python3 scripts/generate_script.py
+
+      - name: Generate AI voiceover and captions
+        run: python3 scripts/generate_voice.py
+
       - name: Render Short video and thumbnail
         env:
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
         run: python3 scripts/build_video.py
+
+      - name: Upload video to YouTube
+        env:
+          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          YOUTUBE_PRIVACY_STATUS: "private"
+        run: python3 scripts/upload_youtube.py
+
+      - name: Upload run artifacts for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: trendnova-daily-run
+          path: |
+            output/daily_script.json
+            output/final_short.mp4
+            output/thumbnail.jpg
