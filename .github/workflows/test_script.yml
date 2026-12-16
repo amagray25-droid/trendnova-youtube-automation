@@ -1,10 +1,10 @@
-name: TrendNova Script Test
+name: TrendNova Script & Voice Test
 
 on:
   workflow_dispatch:
 
 jobs:
-  generate-script:
+  generate-script-and-voice:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -15,13 +15,22 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
       - name: Run script generator
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python3 scripts/generate_script.py
 
-      - name: Upload generated script artifact
+      - name: Run voiceover and captions generator
+        run: python3 scripts/generate_voice.py
+
+      - name: Upload script, audio, and captions
         uses: actions/upload-artifact@v4
         with:
-          name: daily-script-json
-          path: output/daily_script.json
+          name: trendnova-stage4-assets
+          path: |
+            output/daily_script.json
+            output/voiceover.mp3
+            output/captions.srt
