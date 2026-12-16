@@ -58,11 +58,19 @@ def extract_punch_word(text: str, index: int) -> str:
     if words:
         pick = words[min(index, len(words) - 1)]
         return pick.upper()
-    return "EXPLAINED"
+    return "BREAKDOWN"
 
 
 def extract_key_points(beat_text: str, max_items: int = 3) -> list[str]:
-    parts = [p.strip(" ,;-") for p in re.split(r"[,;]|(?:\band\b|\bbut\b|\bso\b|\binstead\b)", beat_text, flags=re.IGNORECASE) if p.strip()]
+    parts = [
+        p.strip(" ,;-")
+        for p in re.split(
+            r"[,;]|(?:\band\b|\bbut\b|\bso\b|\binstead\b|\bbecause\b)",
+            beat_text,
+            flags=re.IGNORECASE,
+        )
+        if p.strip()
+    ]
     if len(parts) >= 2:
         cleaned = []
         for p in parts[:max_items]:
@@ -73,11 +81,11 @@ def extract_key_points(beat_text: str, max_items: int = 3) -> list[str]:
     words = beat_text.split()
     if len(words) >= 6:
         mid = len(words) // 2
-        return [" ".join(words[:mid])[:42], " ".join(words[mid:])[:42]]
-    return [beat_text[:45]]
+        return [" ".join(words[:mid])[:44], " ".join(words[mid:])[:44]]
+    return [beat_text[:46]]
 
 
-def draw_wrapped(draw, text: str, x: int, y: int, max_w: int, font, fill, max_lines: int = 4, line_gap: int = 16) -> int:
+def draw_wrapped(draw, text: str, x: int, y: int, max_w: int, font, fill, max_lines: int = 4, line_gap: int = 14) -> int:
     words = text.split()
     lines = []
     cur = ""
@@ -102,90 +110,105 @@ def draw_wrapped(draw, text: str, x: int, y: int, max_w: int, font, fill, max_li
     return curr_y
 
 
-def draw_explainer_diagram(draw, beat_idx: int, beat_text: str, w: int) -> None:
-    """Draws clean visual objects (flow nodes, split comparison, or impact bars) to explain the idea."""
-    diagram_top = 980
-    mode = beat_idx % 3
-    points = extract_key_points(beat_text, max_items=3)
+def draw_subtle_grid(draw, w: int, h: int) -> None:
+    """Adds a subtle documentary map/blueprint grid in background."""
+    grid_color = (20, 22, 28)
+    step = 90
+    for x in range(0, w, step):
+        draw.line([(x, 0), (x, h)], fill=grid_color, width=1)
+    for y in range(0, h, step):
+        draw.line([(0, y), (w, y)], fill=grid_color, width=1)
 
-    if mode == 0:
-        # Visual Object 1: 3-Step Flow Diagram (Node -> Arrow -> Node -> Arrow -> Node)
-        steps = ["INPUT", "PROCESS", "RESULT"]
-        labels = [
-            points[0] if len(points) > 0 else "Trigger & Data",
-            points[1] if len(points) > 1 else "Smart Logic",
-            points[2] if len(points) > 2 else "Clear Output",
+
+def draw_explainer_visual(draw, beat_idx: int, total_beats: int, beat_text: str, w: int) -> None:
+    """Renders structured documentary explainer visuals below the main card."""
+    visual_top = 965
+    points = extract_key_points(beat_text, max_items=3)
+    stage = beat_idx % 3
+
+    if stage == 0:
+        # 3-Step Cause -> Mechanism -> Outcome Flow
+        stages = ["01  TRIGGER", "02  MECHANISM", "03  OUTCOME"]
+        items = [
+            points[0] if len(points) > 0 else "Initial event or signal",
+            points[1] if len(points) > 1 else "How system processes it",
+            points[2] if len(points) > 2 else "Final real-world effect",
         ]
-        box_w = 270
-        box_h = 230
-        gap = 55
+        box_w = 272
+        box_h = 245
+        gap = 52
         start_x = (w - (3 * box_w + 2 * gap)) // 2
 
-        title_f = load_font(22, bold=True)
-        sub_f = load_font(24, bold=False)
-        arrow_f = load_font(38, bold=True)
+        hdr_f = load_font(20, bold=True)
+        txt_f = load_font(23, bold=False)
+        arr_f = load_font(36, bold=True)
 
         for i in range(3):
-            bx = start_x + i * (box_w + gap)
-            by = diagram_top
-            is_last = i == 2
-            border_col = (255, 122, 0) if is_last else (75, 80, 95)
-            tag_col = (255, 145, 30) if is_last else (180, 188, 200)
+            x0 = start_x + i * (box_w + gap)
+            y0 = visual_top
+            highlight = i == 2
+            border = (255, 122, 0) if highlight else (68, 72, 86)
+            hdr_col = (255, 145, 35) if highlight else (175, 182, 196)
 
-            draw.rounded_rectangle([bx, by, bx + box_w, by + box_h], radius=22, fill=(16, 16, 22), outline=border_col, width=2)
-            draw.text((bx + 20, by + 18), steps[i], font=title_f, fill=tag_col)
-            draw.line([(bx + 20, by + 56), (bx + box_w - 20, by + 56)], fill=(45, 45, 58), width=2)
-            draw_wrapped(draw, labels[i], bx + 20, by + 74, box_w - 40, sub_f, (240, 244, 248), max_lines=4, line_gap=8)
+            draw.rounded_rectangle([x0, y0, x0 + box_w, y0 + box_h], radius=22, fill=(15, 16, 22), outline=border, width=2)
+            draw.text((x0 + 18, y0 + 16), stages[i], font=hdr_f, fill=hdr_col)
+            draw.line([(x0 + 18, y0 + 50), (x0 + box_w - 18, y0 + 50)], fill=(42, 44, 56), width=2)
+            draw_wrapped(draw, items[i], x0 + 18, y0 + 66, box_w - 36, txt_f, (242, 245, 250), max_lines=5, line_gap=8)
 
             if i < 2:
-                ax = bx + box_w + 12
-                ay = by + box_h // 2 - 20
-                draw.text((ax, ay), "->", font=arrow_f, fill=(255, 122, 0))
+                draw.text((x0 + box_w + 10, y0 + box_h // 2 - 20), "->", font=arr_f, fill=(255, 122, 0))
 
-    elif mode == 1:
-        # Visual Object 2: Side-by-Side Explainer Cards (Traditional vs Smart Approach)
-        card_w = 450
-        card_h = 250
-        gap = 40
-        left_x = (w - (2 * card_w + gap)) // 2
-        right_x = left_x + card_w + gap
-        by = diagram_top
+    elif stage == 1:
+        # Side-by-Side Reality / Comparison Cards
+        card_w = 452
+        card_h = 265
+        gap = 36
+        lx = (w - (2 * card_w + gap)) // 2
+        rx = lx + card_w + gap
+        y0 = visual_top
 
-        head_f = load_font(24, bold=True)
-        body_f = load_font(26, bold=False)
+        hdr_f = load_font(22, bold=True)
+        txt_f = load_font(25, bold=False)
 
-        left_txt = points[0] if len(points) > 0 else "Manual effort & delays"
-        right_txt = points[1] if len(points) > 1 else "Structured & automated flow"
+        left_pt = points[0] if len(points) > 0 else "Common surface assumption"
+        right_pt = points[1] if len(points) > 1 else "Underlying real factor"
 
-        draw.rounded_rectangle([left_x, by, left_x + card_w, by + card_h], radius=24, fill=(18, 18, 24), outline=(90, 95, 110), width=2)
-        draw.text((left_x + 24, by + 20), "BASIC VIEW", font=head_f, fill=(165, 172, 185))
-        draw_wrapped(draw, left_txt, left_x + 24, by + 72, card_w - 48, body_f, (205, 212, 222), max_lines=4, line_gap=10)
+        draw.rounded_rectangle([lx, y0, lx + card_w, y0 + card_h], radius=24, fill=(16, 17, 23), outline=(82, 88, 104), width=2)
+        draw.text((lx + 22, y0 + 18), "SURFACE VIEW", font=hdr_f, fill=(165, 173, 188))
+        draw.line([(lx + 22, y0 + 54), (lx + card_w - 22, y0 + 54)], fill=(42, 44, 56), width=2)
+        draw_wrapped(draw, left_pt, lx + 22, y0 + 70, card_w - 44, txt_f, (210, 216, 226), max_lines=5, line_gap=10)
 
-        draw.rounded_rectangle([right_x, by, right_x + card_w, by + card_h], radius=24, fill=(28, 18, 10), outline=(255, 122, 0), width=3)
-        draw.text((right_x + 24, by + 20), "KEY SHIFT", font=head_f, fill=(255, 138, 25))
-        draw_wrapped(draw, right_txt, right_x + 24, by + 72, card_w - 48, body_f, (255, 250, 245), max_lines=4, line_gap=10)
+        draw.rounded_rectangle([rx, y0, rx + card_w, y0 + card_h], radius=24, fill=(28, 17, 9), outline=(255, 122, 0), width=3)
+        draw.text((rx + 22, y0 + 18), "DEEPER REALITY", font=hdr_f, fill=(255, 140, 25))
+        draw.line([(rx + 22, y0 + 54), (rx + card_w - 22, y0 + 54)], fill=(85, 48, 18), width=2)
+        draw_wrapped(draw, right_pt, rx + 22, y0 + 70, card_w - 44, txt_f, (255, 250, 245), max_lines=5, line_gap=10)
 
     else:
-        # Visual Object 3: Visual Impact Bars (Clarity / Speed / Practical Value)
-        bar_x = 90
-        bar_w = w - 180
-        bar_h = 34
-        rows = [
-            ("CLARITY", 0.92, points[0] if len(points) > 0 else "Easy to grasp at a glance"),
-            ("EFFICIENCY", 0.85, points[1] if len(points) > 1 else "Cuts unnecessary friction"),
-            ("IMPACT", 0.95, points[2] if len(points) > 2 else "Drives real takeaway"),
+        # Key Pillars / Impact Bars
+        bar_x = 85
+        bar_w = w - 170
+        bar_h = 32
+        metrics = [
+            ("CONTEXT", 0.88, points[0] if len(points) > 0 else "Why this matters right now"),
+            ("MECHANIC", 0.94, points[1] if len(points) > 1 else "Core factor driving change"),
+            ("TAKEAWAY", 0.84, points[2] if len(points) > 2 else "Bottom line to remember"),
         ]
-        lbl_f = load_font(23, bold=True)
-        desc_f = load_font(22, bold=False)
+        lbl_f = load_font(22, bold=True)
 
-        curr_y = diagram_top - 10
-        for name, ratio, note in rows:
-            draw.text((bar_x, curr_y), f"{name}  —  {note[:38]}", font=desc_f, fill=(220, 226, 236))
+        curr_y = visual_top - 10
+        for label, ratio, detail in metrics:
+            draw.text((bar_x, curr_y), f"{label}:  {detail[:40]}", font=lbl_f, fill=(225, 230, 238))
             by = curr_y + 34
-            draw.rounded_rectangle([bar_x, by, bar_x + bar_w, by + bar_h], radius=16, fill=(24, 24, 32), outline=(60, 62, 75), width=1)
-            fill_w = max(80, int(bar_w * ratio))
+            draw.rounded_rectangle([bar_x, by, bar_x + bar_w, by + bar_h], radius=16, fill=(22, 23, 30), outline=(58, 60, 74), width=1)
+            fill_w = max(84, int(bar_w * ratio))
             draw.rounded_rectangle([bar_x, by, bar_x + fill_w, by + bar_h], radius=16, fill=(255, 118, 0))
-            curr_y += 86
+            curr_y += 88
+
+    # Bottom documentary chapter indicator bar
+    foot_y = 1320
+    draw.rounded_rectangle([70, foot_y, w - 70, foot_y + 12], radius=6, fill=(26, 28, 36))
+    prog_ratio = (beat_idx + 1) / max(1, total_beats)
+    draw.rounded_rectangle([70, foot_y, 70 + int((w - 140) * prog_ratio), foot_y + 12], radius=6, fill=(255, 122, 0))
 
 
 def make_kinetic_slide(
@@ -197,67 +220,62 @@ def make_kinetic_slide(
     out_path: str,
 ) -> None:
     w, h = 1080, 1920
-    img = Image.new("RGB", (w, h), (8, 8, 10))
+    img = Image.new("RGB", (w, h), (8, 9, 12))
 
-    # Warm amber/orange glow orb
-    glow = Image.new("RGB", (w, h), (8, 8, 10))
+    glow = Image.new("RGB", (w, h), (8, 9, 12))
     gdraw = ImageDraw.Draw(glow)
-    center_y = 640 if beat_idx % 2 == 0 else 760
+    center_y = 630 if beat_idx % 2 == 0 else 750
     gdraw.ellipse([140, center_y - 260, w - 140, center_y + 260], fill=(120, 42, 0))
     gdraw.ellipse([260, center_y - 150, w - 260, center_y + 150], fill=(217, 82, 0))
     glow = glow.filter(ImageFilter.GaussianBlur(radius=95))
     img = Image.blend(img, glow, alpha=0.72)
 
     draw = ImageDraw.Draw(img)
+    draw_subtle_grid(draw, w, h)
 
-    # Top header pill + beat progress
-    pill_label = f"TRENDNOVA  •  {beat_idx + 1}/{total_beats}"
-    pill_font = load_font(26, bold=True)
-    draw.rounded_rectangle([70, 115, 430, 173], radius=28, fill=(24, 24, 30), outline=(255, 115, 0), width=2)
-    draw.text((98, 128), pill_label, font=pill_font, fill=(255, 155, 50))
+    pill_label = f"TRENDNOVA  •  PART {beat_idx + 1}/{total_beats}"
+    pill_font = load_font(25, bold=True)
+    draw.rounded_rectangle([70, 115, 445, 173], radius=28, fill=(22, 23, 30), outline=(255, 115, 0), width=2)
+    draw.text((98, 129), pill_label, font=pill_font, fill=(255, 155, 50))
 
-    # Topic tag line
     if topic:
         topic_font = load_font(28, bold=False)
-        draw_wrapped(draw, topic, 70, 205, w - 140, topic_font, (165, 172, 185), max_lines=2)
+        draw_wrapped(draw, topic, 70, 202, w - 140, topic_font, (170, 176, 190), max_lines=2)
 
-    # Big kinetic punch word
-    punch_font = load_font(98, bold=True)
-    draw.text((70, 330), punch_word, font=punch_font, fill=(255, 122, 0))
+    punch_font = load_font(96, bold=True)
+    draw.text((70, 325), punch_word, font=punch_font, fill=(255, 122, 0))
 
-    # Accent underline bar
-    draw.rounded_rectangle([70, 452, 340, 464], radius=6, fill=(255, 122, 0))
+    draw.rounded_rectangle([70, 445, 340, 457], radius=6, fill=(255, 122, 0))
 
-    # Main explanation card
-    card_top = 495
-    card_bottom = 935
+    card_top = 488
+    card_bottom = 925
     draw.rounded_rectangle(
         [65, card_top, w - 65, card_bottom],
         radius=34,
-        fill=(18, 18, 24),
-        outline=(55, 55, 68),
+        fill=(16, 17, 23),
+        outline=(56, 58, 72),
         width=2,
     )
 
-    body_font = load_font(40, bold=True)
-    draw_wrapped(draw, beat_text, 100, card_top + 42, w - 200, body_font, (248, 250, 252), max_lines=5, line_gap=14)
+    body_font = load_font(39, bold=True)
+    draw_wrapped(draw, beat_text, 100, card_top + 40, w - 200, body_font, (248, 250, 252), max_lines=5, line_gap=14)
 
-    # Visual explainer objects below the explanation card
-    draw_explainer_diagram(draw, beat_idx, beat_text, w)
+    draw_explainer_visual(draw, beat_idx, total_beats, beat_text, w)
 
     img.save(out_path, "JPEG", quality=92)
 
 
 def build_thumbnail(data: dict, out_path: str) -> None:
     w, h = 1280, 720
-    img = Image.new("RGB", (w, h), (8, 8, 10))
-    glow = Image.new("RGB", (w, h), (8, 8, 10))
+    img = Image.new("RGB", (w, h), (8, 9, 12))
+    glow = Image.new("RGB", (w, h), (8, 9, 12))
     gdraw = ImageDraw.Draw(glow)
     gdraw.ellipse([520, 80, 1220, 640], fill=(185, 68, 0))
     glow = glow.filter(ImageFilter.GaussianBlur(radius=80))
     img = Image.blend(img, glow, alpha=0.75)
 
     draw = ImageDraw.Draw(img)
+    draw_subtle_grid(draw, w, h)
     draw.rounded_rectangle([60, 58, 300, 110], radius=24, fill=(255, 106, 0))
     badge_font = load_font(28, bold=True)
     draw.text((86, 69), "TRENDNOVA", font=badge_font, fill=(10, 10, 12))
@@ -416,7 +434,7 @@ def main():
         make_kinetic_slide(beat, punch, idx, len(beats), topic, sp)
         slide_paths.append(sp)
 
-    print(f"Rendering visual explainer kinetic Short across {len(slide_paths)} scenes...")
+    print(f"Rendering documentary visual explainer Short across {len(slide_paths)} parts...")
     build_kinetic_video(voice_path, slide_paths, video_path)
 
     print("SUCCESS: Created", video_path, f"({os.path.getsize(video_path)} bytes)")
