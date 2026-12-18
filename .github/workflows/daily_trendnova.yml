@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "0 1 * * *"
   workflow_dispatch:
+    inputs:
+      custom_topic:
+        description: "Optional topic override (leave empty for daily 11-20 rotation)"
+        required: false
+        default: ""
 
 jobs:
   run-daily-pipeline:
@@ -28,7 +33,7 @@ jobs:
       - name: Generate trending topic and script
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          CUSTOM_TOPIC: "How does a smartphone actually works"
+          CUSTOM_TOPIC: ${{ inputs.custom_topic }}
         run: python3 scripts/generate_script.py
 
       - name: Generate AI voiceover and captions
