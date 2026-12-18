@@ -28,6 +28,7 @@ jobs:
       - name: Generate trending topic and script
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CUSTOM_TOPIC: "How does a smartphone actually works"
         run: python3 scripts/generate_script.py
 
       - name: Generate AI voiceover and captions
