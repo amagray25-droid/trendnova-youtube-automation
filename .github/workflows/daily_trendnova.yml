@@ -2,11 +2,12 @@ name: TrendNova Daily Automation
 
 on:
   schedule:
-    - cron: "0 1 * * *"
+    - cron: "30 0 * * *"
+    - cron: "30 12 * * *"
   workflow_dispatch:
     inputs:
       custom_topic:
-        description: "Optional topic override (leave empty for daily 11-20 rotation)"
+        description: "Optional topic override (leave empty for 11-20 rotation)"
         required: false
         default: ""
 
