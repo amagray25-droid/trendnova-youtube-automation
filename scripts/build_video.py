@@ -88,7 +88,7 @@ def draw_fitted(draw, text: str, x: int, y: int, max_w: int, font, fill, max_lin
 
 
 def build_overlay_png(beat_text: str, idx: int, total: int, topic: str, out_png: str) -> None:
-    """Transparent RGBA overlay: top badge + lower tech comparison/callout HUD (no burned-in captions)."""
+    """Transparent RGBA HUD overlay (top badge + progress + lower tech comparison card)."""
     w, h = 1080, 1920
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
@@ -98,33 +98,38 @@ def build_overlay_png(beat_text: str, idx: int, total: int, topic: str, out_png:
     stat_f = load_font(44, bold=True)
     lbl_f = load_font(22, bold=True)
 
-    # Top pill
-    draw.rounded_rectangle([56, 70, 390, 128], radius=20, fill=(12, 14, 20, 225), outline=(255, 115, 0, 255), width=3)
-    draw.text((80, 84), f"TECH BRIEF  {idx + 1}/{total}", font=badge_f, fill=(255, 165, 50, 255))
+    # Top badge
+    draw.rounded_rectangle([56, 68, 405, 126], radius=20, fill=(10, 12, 18, 235), outline=(255, 122, 0, 255), width=3)
+    draw.text((80, 82), f"TECH BRIEF  {idx + 1}/{total}", font=badge_f, fill=(255, 175, 65, 255))
+
+    # Top progress strip
+    prog_w = w - 112
+    draw.rounded_rectangle([56, 136, w - 56, 144], radius=4, fill=(255, 255, 255, 45))
+    fill_w = max(48, int(prog_w * ((idx + 1) / max(1, total))))
+    draw.rounded_rectangle([56, 136, 56 + fill_w, 144], radius=4, fill=(255, 122, 0, 255))
 
     if topic:
-        draw.rounded_rectangle([56, 146, w - 56, 204], radius=16, fill=(12, 14, 20, 205))
-        draw_fitted(draw, topic, 78, 160, w - 156, topic_f, (240, 244, 248, 255), max_lines=1, gap=4)
+        draw.rounded_rectangle([56, 156, w - 56, 214], radius=16, fill=(10, 12, 18, 215))
+        draw_fitted(draw, topic, 78, 170, w - 156, topic_f, (242, 246, 250, 255), max_lines=1, gap=4)
 
-    # Lower visual HUD (comparison bars + key beat highlight)
-    hud_y0 = 1430
-    draw.rounded_rectangle([56, hud_y0, w - 56, 1820], radius=28, fill=(10, 12, 18, 225), outline=(65, 72, 88, 230), width=2)
+    # Lower HUD card
+    hud_y0 = 1425
+    draw.rounded_rectangle([56, hud_y0, w - 56, 1830], radius=28, fill=(9, 11, 16, 232), outline=(255, 122, 0, 140), width=2)
 
     nums = re.findall(r"\b\d+[xX%]?\b", beat_text)
     stat_tag = nums[0].upper() if nums else f"0{idx + 1}X"
-    draw.text((86, hud_y0 + 24), f"KEY SIGNAL: {stat_tag}", font=stat_f, fill=(255, 122, 0, 255))
+    draw.text((86, hud_y0 + 24), f"KEY SIGNAL: {stat_tag}", font=stat_f, fill=(255, 132, 18, 255))
 
-    # Two horizontal comparison bars
-    ratios = [(0.88, "EFFICIENCY"), (0.62, "TRADITIONAL")] if idx % 2 == 0 else [(0.92, "READINESS"), (0.55, "FRICTION")]
-    by = hud_y0 + 96
+    ratios = [(0.90, "EFFICIENCY"), (0.58, "LEGACY")] if idx % 2 == 0 else [(0.93, "READINESS"), (0.52, "FRICTION")]
+    by = hud_y0 + 98
     for ratio, name in ratios:
-        draw.text((86, by), name, font=lbl_f, fill=(210, 218, 228, 255))
-        draw.rounded_rectangle([260, by + 2, w - 90, by + 30], radius=12, fill=(32, 36, 46, 240))
-        draw.rounded_rectangle([260, by + 2, 260 + int((w - 350) * ratio), by + 30], radius=12, fill=(255, 118, 0, 255))
-        by += 52
+        draw.text((86, by), name, font=lbl_f, fill=(215, 222, 232, 255))
+        draw.rounded_rectangle([260, by + 2, w - 90, by + 30], radius=12, fill=(32, 36, 48, 245))
+        draw.rounded_rectangle([260, by + 2, 260 + int((w - 350) * ratio), by + 30], radius=12, fill=(255, 122, 0, 255))
+        by += 54
 
-    short_note = " ".join(beat_text.split()[:9])
-    draw_fitted(draw, short_note, 86, hud_y0 + 206, w - 172, topic_f, (248, 250, 252, 255), max_lines=2, gap=8)
+    short_note = " ".join(beat_text.split()[:10])
+    draw_fitted(draw, short_note, 86, hud_y0 + 216, w - 172, topic_f, (250, 252, 255, 255), max_lines=2, gap=8)
 
     img.save(out_png, "PNG")
 
@@ -133,8 +138,8 @@ def build_thumbnail(data: dict, out_path: str) -> None:
     w, h = 1280, 720
     img = Image.new("RGB", (w, h), (10, 12, 18))
     draw = ImageDraw.Draw(img)
-    draw.ellipse([720, 40, 1260, 680], fill=(195, 72, 0))
-    draw.rounded_rectangle([60, 56, 320, 110], radius=18, fill=(255, 115, 0))
+    draw.ellipse([720, 40, 1260, 680], fill=(205, 76, 0))
+    draw.rounded_rectangle([60, 56, 320, 110], radius=18, fill=(255, 122, 0))
     badge_f = load_font(28, bold=True)
     draw.text((84, 68), "TRENDNOVA", font=badge_f, fill=(10, 12, 18))
 
@@ -146,7 +151,7 @@ def build_thumbnail(data: dict, out_path: str) -> None:
     if topic_txt:
         sub_f = load_font(32, bold=False)
         draw_fitted(draw, topic_txt, 60, max(y_next + 24, 490), w - 120, sub_f, (226, 232, 240), max_lines=2, gap=10)
-    img.save(out_path, "JPEG", quality=92)
+    img.save(out_path, "JPEG", quality=94)
 
 
 def query_for_beat(beat_text: str, topic: str, idx: int) -> str:
@@ -212,23 +217,28 @@ def build_video(voice_path: str, beats: list[str], topic: str, api_key: str, out
         q = query_for_beat(beat, topic, idx)
         has_clip = bool(api_key) and fetch_pexels_clip(q, api_key, raw_clip, used_ids)
 
+        # Subtle zoom/pan + vignette so clips feel alive behind HUD
+        motion_vf = (
+            "scale=1166:2074:force_original_aspect_ratio=increase,"
+            "crop=1080:1920:'(iw-ow)*(0.5+0.2*sin(t*0.7))':'(ih-oh)*(0.5+0.2*cos(t*0.7))',"
+            "vignette=PI/6,eq=contrast=1.06:saturation=1.08,setsar=1,fps=24"
+        )
+
         if has_clip and os.path.exists(raw_clip):
             cmd = [
                 "ffmpeg", "-y", "-stream_loop", "-1", "-i", raw_clip, "-i", overlay_png,
                 "-t", f"{per_beat:.2f}",
-                "-filter_complex",
-                "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=24[bg];"
-                "[bg][1:v]overlay=0:0,format=yuv420p[v]",
-                "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", seg_mp4,
+                "-filter_complex", f"[0:v]{motion_vf}[bg];[bg][1:v]overlay=0:0,format=yuv420p[v]",
+                "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "20", seg_mp4,
             ]
         else:
             bg_img = os.path.join("output", f"bg_{idx + 1}.jpg")
-            Image.new("RGB", (1080, 1920), (14, 16, 24)).save(bg_img, "JPEG")
+            Image.new("RGB", (1166, 2074), (14, 16, 24)).save(bg_img, "JPEG")
             cmd = [
                 "ffmpeg", "-y", "-loop", "1", "-i", bg_img, "-i", overlay_png,
                 "-t", f"{per_beat:.2f}",
-                "-filter_complex", "[0:v]setsar=1,fps=24[bg];[bg][1:v]overlay=0:0,format=yuv420p[v]",
-                "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", seg_mp4,
+                "-filter_complex", f"[0:v]{motion_vf}[bg];[bg][1:v]overlay=0:0,format=yuv420p[v]",
+                "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "20", seg_mp4,
             ]
         subprocess.run(cmd, check=True)
         seg_paths.append(seg_mp4)
@@ -239,15 +249,24 @@ def build_video(voice_path: str, beats: list[str], topic: str, api_key: str, out
             f.write(f"file '{os.path.basename(sp)}'\n")
 
     merged = os.path.join("output", "merged_silent.mp4")
-    subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_list, "-c:v", "copy", merged], check=True)
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_list, "-c:v", "copy", merged],
+            check=True,
+        )
+    except Exception:
+        subprocess.run(
+            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_list, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", merged],
+            check=True,
+        )
 
     subprocess.run(
         [
             "ffmpeg", "-y", "-i", merged,
             "-f", "lavfi", "-i", f"sine=frequency=130:beep_factor=1:sample_rate=44100:duration={duration:.2f}",
             "-i", voice_path,
-            "-filter_complex", "[1:a]lowpass=f=240,volume=0.025[bgm];[2:a]volume=1.15[voice];[bgm][voice]amix=inputs=2:duration=shortest:dropout_transition=2[aout]",
-            "-map", "0:v", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-shortest", out_video_path,
+            "-filter_complex", "[1:a]lowpass=f=240,volume=0.025[bgm];[2:a]volume=1.18[voice];[bgm][voice]amix=inputs=2:duration=shortest:dropout_transition=2[aout]",
+            "-map", "0:v", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", out_video_path,
         ],
         check=True,
     )
