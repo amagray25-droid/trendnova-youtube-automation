@@ -31,6 +31,8 @@ jobs:
         run: python3 scripts/generate_script.py
 
       - name: Generate AI voiceover and captions
+        env:
+          TTS_VOICE: "hi-IN-MadhurNeural"
         run: python3 scripts/generate_voice.py
 
       - name: Render Short video and thumbnail
