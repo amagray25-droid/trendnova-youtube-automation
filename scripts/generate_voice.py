@@ -3,68 +3,79 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import edge_tts
 
 
-# Hinglish/Hindi tech explainers ke liye Madhur best rehta hai.
-# Pure Indian English script ho to "en-IN-PrabhatNeural" use kar sakte hain.
-DEFAULT_VOICE = "hi-IN-MadhurNeural"
-VOICE_RATE = "+5%"
-VOICE_PITCH = "-2Hz"
+DEFAULT_VOICE = "en-IN-PrabhatNeural"
+HINDI_VOICE = "hi-IN-MadhurNeural"
 
 
-def humanize_script_text(text: str) -> str:
-    """Adds subtle punctuation pauses so TTS sounds more conversational."""
-    text = text.strip()
-    # Replace double spaces
-    text = re.sub(r"\s+", " ", text)
-    # Give natural breathing pause after colons and dashes
-    text = text.replace(": ", " — ")
-    # Ensure sentence breaks have clean spacing
-    text = re.sub(r"([.!?])([^\s])", r"\1 \2", text)
-    return text
+def split_sentences(text: str) -> list[str]:
+    clean = re.sub(r"\s+", " ", text.strip())
+    parts = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean) if s.strip()]
+    return parts or [clean]
 
 
-async def synthesize_voice(text: str, raw_out: str, voice: str) -> None:
-    communicate = edge_tts.Communicate(
-        text=text,
-        voice=voice,
-        rate=VOICE_RATE,
-        pitch=VOICE_PITCH,
+def looks_devanagari(text: str) -> bool:
+    return bool(re.search(r"[\u0900-\u097F]", text))
+
+
+def make_silence_mp3(duration_sec: float, out_path: str) -> None:
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"anullsrc=r=44100:cl=mono:d={duration_sec:.3f}",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "192k",
+            out_path,
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
-    await communicate.save(raw_out)
 
 
-def polish_audio_with_ffmpeg(raw_mp3: str, final_mp3: str) -> None:
-    """Adds warmth, light compression, and YouTube-friendly loudness normalization."""
+async def synth_part(text: str, voice: str, rate: str, pitch: str, out_path: str) -> None:
+    comm = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch)
+    await comm.save(out_path)
+
+
+def polish_final_audio(concat_mp3: str, final_mp3: str) -> None:
     af_chain = (
-        "highpass=f=80,"
-        "equalizer=f=220:t=q:w=1.2:g=2.5,"
-        "equalizer=f=3500:t=q:w=1.4:g=2.0,"
-        "acompressor=threshold=-18dB:ratio=3:attack=10:release=120,"
+        "highpass=f=75,"
+        "treble=g=1.2:f=4200,"
+        "acompressor=threshold=-20dB:ratio=2.5:attack=15:release=160,"
         "loudnorm=I=-16:TP=-1.5:LRA=11"
     )
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i",
-        raw_mp3,
-        "-af",
-        af_chain,
-        "-ar",
-        "44100",
-        "-ac",
-        "1",
-        "-b:a",
-        "192k",
-        final_mp3,
-    ]
-    subprocess.run(cmd, check=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-i",
+            concat_mp3,
+            "-af",
+            af_chain,
+            "-ar",
+            "44100",
+            "-ac",
+            "1",
+            "-b:a",
+            "192k",
+            final_mp3,
+        ],
+        check=True,
+    )
 
 
 def main():
     script_path = os.path.join("output", "daily_script.json")
-    raw_voice_path = os.path.join("output", "voiceover_raw.mp3")
     final_voice_path = os.path.join("output", "voiceover.mp3")
 
     if not os.path.exists(script_path):
@@ -77,22 +88,51 @@ def main():
     if not narration:
         raise ValueError("narration_script is empty in daily_script.json")
 
-    humanized_text = humanize_script_text(narration)
-    voice = os.environ.get("TTS_VOICE", DEFAULT_VOICE).strip() or DEFAULT_VOICE
+    env_voice = os.environ.get("TTS_VOICE", "").strip()
+    if env_voice:
+        voice = env_voice
+    else:
+        voice = HINDI_VOICE if looks_devanagari(narration) else DEFAULT_VOICE
 
-    print(f"Generating humanized voiceover with {voice} (rate={VOICE_RATE}, pitch={VOICE_PITCH})...")
-    asyncio.run(synthesize_voice(humanized_text, raw_voice_path, voice))
+    sentences = split_sentences(narration)
+    total = len(sentences)
 
-    print("Polishing audio warmth & loudness with FFmpeg...")
-    try:
-        polish_audio_with_ffmpeg(raw_voice_path, final_voice_path)
-        if os.path.exists(raw_voice_path):
-            os.remove(raw_voice_path)
-    except Exception as e:
-        print(f"Warning: FFmpeg polish failed ({e}), using raw TTS audio.")
-        os.replace(raw_voice_path, final_voice_path)
+    async def build_all(tmp_dir: str) -> list[str]:
+        files = []
+        for i, sent in enumerate(sentences):
+            if i == 0:
+                rate, pitch = "+9%", "+1Hz"
+            elif i == total - 1:
+                rate, pitch = "-2%", "-3Hz"
+            else:
+                rate, pitch = "+4%", "-1Hz"
 
-    print("SUCCESS: Created humanized", final_voice_path, f"({os.path.getsize(final_voice_path)} bytes)")
+            part_path = os.path.join(tmp_dir, f"part_{i}.mp3")
+            await synth_part(sent, voice, rate, pitch, part_path)
+            files.append(part_path)
+
+            if i < total - 1:
+                pause_sec = 0.34 if i == total - 2 else 0.22
+                pause_path = os.path.join(tmp_dir, f"pause_{i}.mp3")
+                make_silence_mp3(pause_sec, pause_path)
+                files.append(pause_path)
+        return files
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        parts = asyncio.run(build_all(tmp_dir))
+        list_path = os.path.join(tmp_dir, "list.txt")
+        with open(list_path, "w", encoding="utf-8") as lf:
+            for p in parts:
+                lf.write(f"file '{p.replace(chr(92), '/')}'\n")
+
+        concat_mp3 = os.path.join(tmp_dir, "concat.mp3")
+        subprocess.run(
+            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", list_path, "-c:a", "libmp3lame", "-b:a", "192k", concat_mp3],
+            check=True,
+        )
+        polish_final_audio(concat_mp3, final_voice_path)
+
+    print(f"SUCCESS: Created {final_voice_path} using {voice}")
 
 
 if __name__ == "__main__":

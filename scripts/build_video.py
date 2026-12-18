@@ -95,7 +95,6 @@ def build_overlay_png(
     hook_stat: str,
     out_png: str,
 ) -> None:
-    """Transparent RGBA HUD overlay (top badge + progress + lower tech comparison card)."""
     w, h = 1080, 1920
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
@@ -105,11 +104,9 @@ def build_overlay_png(
     stat_f = load_font(44, bold=True)
     lbl_f = load_font(22, bold=True)
 
-    # Top badge
     draw.rounded_rectangle([56, 68, 405, 126], radius=20, fill=(10, 12, 18, 235), outline=(255, 122, 0, 255), width=3)
     draw.text((80, 82), f"TECH BRIEF  {idx + 1}/{total}", font=badge_f, fill=(255, 175, 65, 255))
 
-    # Top progress strip
     prog_w = w - 112
     draw.rounded_rectangle([56, 136, w - 56, 144], radius=4, fill=(255, 255, 255, 45))
     fill_w = max(48, int(prog_w * ((idx + 1) / max(1, total))))
@@ -119,7 +116,6 @@ def build_overlay_png(
         draw.rounded_rectangle([56, 156, w - 56, 214], radius=16, fill=(10, 12, 18, 215))
         draw_fitted(draw, topic, 78, 170, w - 156, topic_f, (242, 246, 250, 255), max_lines=1, gap=4)
 
-    # Lower HUD card
     hud_y0 = 1425
     draw.rounded_rectangle([56, hud_y0, w - 56, 1830], radius=28, fill=(9, 11, 16, 232), outline=(255, 122, 0, 140), width=2)
 
@@ -181,7 +177,13 @@ def query_for_beat(beat_text: str, topic: str, idx: int, visual_queries: list[st
         return "drone aerial technology"
     if any(k in s for k in ["ai", "chip", "model", "server", "phone"]):
         return "computer chip circuit futuristic"
-    return ["technology laboratory futuristic", "data center server", "modern city aerial", "engineering prototype"][idx % 4]
+    fallback_queries = [
+        "technology laboratory futuristic",
+        "data center server",
+        "modern city aerial",
+        "engineering prototype",
+    ]
+    return fallback_queries[idx % len(fallback_queries)]
 
 
 def fetch_pexels_clip(query: str, api_key: str, dest_mp4: str, used_ids: set[int]) -> bool:
@@ -255,7 +257,7 @@ def build_video(
             cmd = [
                 "ffmpeg", "-y", "-stream_loop", "-1", "-i", raw_clip, "-i", overlay_png,
                 "-t", f"{per_beat:.2f}",
-                "-filter_complex", f"[0:v]{motion_vf}[bg];[bg][1:v]overlay=0:0,format=yuv420p[v]",
+                "-filter_complex", "[0:v]" + motion_vf + "[bg];[bg][1:v]overlay=0:0,format=yuv420p[v]",
                 "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "20", seg_mp4,
             ]
         else:
@@ -264,7 +266,7 @@ def build_video(
             cmd = [
                 "ffmpeg", "-y", "-loop", "1", "-i", bg_img, "-i", overlay_png,
                 "-t", f"{per_beat:.2f}",
-                "-filter_complex", f"[0:v]{motion_vf}[bg];[bg][1:v]overlay=0:0,format=yuv420p[v]",
+                "-filter_complex", "[0:v]" + motion_vf + "[bg];[bg][1:v]overlay=0:0,format=yuv420p[v]",
                 "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "20", seg_mp4,
             ]
         subprocess.run(cmd, check=True)
@@ -294,4 +296,45 @@ def build_video(
             "-i", voice_path,
             "-filter_complex", "[1:a]lowpass=f=240,volume=0.025[bgm];[2:a]volume=1.18[voice];[bgm][voice]amix=inputs=2:duration=shortest:dropout_transition=2[aout]",
             "-map", "0:v", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", out_video_path,
-        
+        ],
+        check=True,
+    )
+
+
+def main():
+    script_path = os.path.join("output", "daily_script.json")
+    voice_path = os.path.join("output", "voiceover.mp3")
+    video_path = os.path.join("output", "final_short.mp4")
+    thumb_path = os.path.join("output", "thumbnail.jpg")
+
+    for req_file in (script_path, voice_path):
+        if not os.path.exists(req_file):
+            raise FileNotFoundError(f"Missing required file: {req_file}")
+
+    with open(script_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    os.makedirs("output", exist_ok=True)
+    build_thumbnail(data, thumb_path)
+
+    beats = split_into_beats(data.get("narration_script", ""), num_beats=4)
+    topic = data.get("selected_topic", "")
+    hook_stat = data.get("hook_stat", "")
+    raw_queries = data.get("visual_queries") or []
+    visual_queries = [str(q).strip() for q in raw_queries if str(q).strip()]
+    api_key = os.environ.get("PEXELS_API_KEY", "").strip()
+
+    build_video(
+        voice_path,
+        beats,
+        topic,
+        api_key,
+        video_path,
+        visual_queries=visual_queries,
+        hook_stat=hook_stat,
+    )
+    print("SUCCESS: Created", video_path, f"({os.path.getsize(video_path)} bytes)")
+
+
+if __name__ == "__main__":
+    main()
