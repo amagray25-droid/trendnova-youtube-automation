@@ -1,52 +1,98 @@
 import asyncio
 import json
 import os
+import re
+import subprocess
 import edge_tts
 
-# Natural Indian-English or Global-English neural voices (100% free, no API key needed)
-VOICE = "en-IN-PrabhatNeural"  # You can also switch to "en-IN-NeerjaNeural" or "en-US-AndrewMultilingualNeural"
+
+# Hinglish/Hindi tech explainers ke liye Madhur best rehta hai.
+# Pure Indian English script ho to "en-IN-PrabhatNeural" use kar sakte hain.
+DEFAULT_VOICE = "hi-IN-MadhurNeural"
+VOICE_RATE = "+5%"
+VOICE_PITCH = "-2Hz"
 
 
-async def create_voice_and_subtitles(text: str, audio_path: str, srt_path: str) -> None:
-    communicate = edge_tts.Communicate(text=text, voice=VOICE, rate="+4%")
-    submaker = edge_tts.SubMaker()
+def humanize_script_text(text: str) -> str:
+    """Adds subtle punctuation pauses so TTS sounds more conversational."""
+    text = text.strip()
+    # Replace double spaces
+    text = re.sub(r"\s+", " ", text)
+    # Give natural breathing pause after colons and dashes
+    text = text.replace(": ", " — ")
+    # Ensure sentence breaks have clean spacing
+    text = re.sub(r"([.!?])([^\s])", r"\1 \2", text)
+    return text
 
-    with open(audio_path, "wb") as audio_file:
-        async for chunk in communicate.stream():
-            if chunk["type"] == "audio":
-                audio_file.write(chunk["data"])
-            elif chunk["type"] in ("WordBoundary", "SentenceBoundary"):
-                submaker.feed(chunk)
 
-    srt_content = submaker.get_srt()
-    with open(srt_path, "w", encoding="utf-8") as srt_file:
-        srt_file.write(srt_content)
+async def synthesize_voice(text: str, raw_out: str, voice: str) -> None:
+    communicate = edge_tts.Communicate(
+        text=text,
+        voice=voice,
+        rate=VOICE_RATE,
+        pitch=VOICE_PITCH,
+    )
+    await communicate.save(raw_out)
+
+
+def polish_audio_with_ffmpeg(raw_mp3: str, final_mp3: str) -> None:
+    """Adds warmth, light compression, and YouTube-friendly loudness normalization."""
+    af_chain = (
+        "highpass=f=80,"
+        "equalizer=f=220:t=q:w=1.2:g=2.5,"
+        "equalizer=f=3500:t=q:w=1.4:g=2.0,"
+        "acompressor=threshold=-18dB:ratio=3:attack=10:release=120,"
+        "loudnorm=I=-16:TP=-1.5:LRA=11"
+    )
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-i",
+        raw_mp3,
+        "-af",
+        af_chain,
+        "-ar",
+        "44100",
+        "-ac",
+        "1",
+        "-b:a",
+        "192k",
+        final_mp3,
+    ]
+    subprocess.run(cmd, check=True)
 
 
 def main():
     script_path = os.path.join("output", "daily_script.json")
+    raw_voice_path = os.path.join("output", "voiceover_raw.mp3")
+    final_voice_path = os.path.join("output", "voiceover.mp3")
+
     if not os.path.exists(script_path):
-        raise FileNotFoundError(f"Missing {script_path}. Run generate_script.py first.")
+        raise FileNotFoundError(f"Missing required file: {script_path}")
 
     with open(script_path, "r", encoding="utf-8") as f:
         data = json.load(f)
 
-    narration = data.get("narration_script", "").strip()
+    narration = (data.get("narration_script") or "").strip()
     if not narration:
         raise ValueError("narration_script is empty in daily_script.json")
 
-    os.makedirs("output", exist_ok=True)
-    audio_path = os.path.join("output", "voiceover.mp3")
-    srt_path = os.path.join("output", "captions.srt")
+    humanized_text = humanize_script_text(narration)
+    voice = os.environ.get("TTS_VOICE", DEFAULT_VOICE).strip() or DEFAULT_VOICE
 
-    print(f"Generating voiceover with {VOICE}...")
-    asyncio.run(create_voice_and_subtitles(narration, audio_path, srt_path))
+    print(f"Generating humanized voiceover with {voice} (rate={VOICE_RATE}, pitch={VOICE_PITCH})...")
+    asyncio.run(synthesize_voice(humanized_text, raw_voice_path, voice))
 
-    if not os.path.exists(audio_path) or os.path.getsize(audio_path) == 0:
-        raise RuntimeError("Voiceover MP3 was not generated properly.")
+    print("Polishing audio warmth & loudness with FFmpeg...")
+    try:
+        polish_audio_with_ffmpeg(raw_voice_path, final_voice_path)
+        if os.path.exists(raw_voice_path):
+            os.remove(raw_voice_path)
+    except Exception as e:
+        print(f"Warning: FFmpeg polish failed ({e}), using raw TTS audio.")
+        os.replace(raw_voice_path, final_voice_path)
 
-    print(f"SUCCESS: Created {audio_path} ({os.path.getsize(audio_path)} bytes)")
-    print(f"SUCCESS: Created {srt_path} ({os.path.getsize(srt_path)} bytes)")
+    print("SUCCESS: Created humanized", final_voice_path, f"({os.path.getsize(final_voice_path)} bytes)")
 
 
 if __name__ == "__main__":
